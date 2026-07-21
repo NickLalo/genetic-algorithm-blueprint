@@ -1,4 +1,5 @@
 import json
+from unittest.mock import patch
 
 import pytest
 from streamlit.testing.v1 import AppTest
@@ -284,6 +285,11 @@ def test_landscape_ui_run_has_no_exceptions() -> None:
         for block in app.markdown
     )
     app = open_configuration(app)
+    page_seed = app.session_state["landscape_page_seed"]
+    assert (
+        next(item for item in app.number_input if item.label == "Random seed").value
+        == page_seed
+    )
     app = run_evolution(app)
 
     assert not list(app.exception)
@@ -297,6 +303,7 @@ def test_landscape_ui_run_has_no_exceptions() -> None:
         <= 1e-5
     )
     assert result.config.improvement_tolerance == 1e-6
+    assert result.config.seed == page_seed
     assert result.config.target_fitness == pytest.approx(
         app.session_state["experiment"][1].reference_peak_fitness - 1e-5
     )
@@ -315,6 +322,27 @@ def test_landscape_ui_run_has_no_exceptions() -> None:
     assert measurement_attribute(app, "members") == "9 / 120"
 
 
+def test_landscape_seed_is_random_per_page_and_stable_across_reruns() -> None:
+    with patch("secrets.randbelow", side_effect=(314159, 271828)):
+        first_page = AppTest.from_file("app.py", default_timeout=20).run()
+        first_page.radio[0].set_value("3D landscape").run()
+        first_page = open_configuration(first_page)
+        first_seed = first_page.session_state["landscape_page_seed"]
+
+        next(
+            item for item in first_page.number_input if item.label == "Population"
+        ).set_value(130).run()
+
+        second_page = AppTest.from_file("app.py", default_timeout=20).run()
+        second_page.radio[0].set_value("3D landscape").run()
+        second_page = open_configuration(second_page)
+        second_seed = second_page.session_state["landscape_page_seed"]
+
+    assert first_seed == 314159
+    assert first_page.session_state["landscape_page_seed"] == first_seed
+    assert second_seed == 271828
+
+
 def test_switching_from_phrase_starts_a_stable_landscape_run() -> None:
     app = AppTest.from_file("app.py", default_timeout=20).run()
     next(button for button in app.button if button.key == "quick_start").click().run()
@@ -330,9 +358,11 @@ def test_switching_from_phrase_starts_a_stable_landscape_run() -> None:
     field_plot = app.get("plotly_chart")[0]
     field_plot_id = field_plot.proto.id
     field_spec = json.loads(field_plot.proto.spec)
+    field_config = json.loads(field_plot.proto.config)
     assert len(field_spec["data"]) == 14
     assert field_spec["layout"]["height"] == 470
     assert field_spec["layout"]["uirevision"] == "playback_2"
+    assert field_config["scrollZoom"] is True
     assert field_spec["data"][0]["scene"] == "scene"
     assert field_spec["data"][7]["scene"] == "scene2"
     assert field_spec["data"][0]["coloraxis"] == "coloraxis"
@@ -354,6 +384,10 @@ def test_switching_from_phrase_starts_a_stable_landscape_run() -> None:
     ]
     assert any(
         "Fitness field legend" in block.value and "Best path" in block.value
+        for block in app.markdown
+    )
+    assert any(
+        "SCROLL / zoom each view · DRAG / rotate" in block.value
         for block in app.markdown
     )
 

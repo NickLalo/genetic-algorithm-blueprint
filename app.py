@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import Counter
 import html
 import json
+import secrets
 from typing import Any
 
 import numpy as np
@@ -72,12 +73,23 @@ LANDSCAPE_COLORSCALE = [
 LANDSCAPE_DYNAMIC_TRACE_INDICES = (1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13)
 LANDSCAPE_TARGET_TOLERANCE = 1e-5
 LANDSCAPE_IMPROVEMENT_TOLERANCE = 1e-6
+LANDSCAPE_SEED_UPPER_BOUND = 2**31
+LANDSCAPE_PAGE_SEED_KEY = "landscape_page_seed"
 
 
 def playback_speed_label(multiplier: float) -> str:
     value = f"{multiplier:.2f}".rstrip("0").rstrip(".")
     normal_label = " · Normal" if multiplier == 1.0 else ""
     return f"Speed: {value}×{normal_label}"
+
+
+def landscape_seed_for_page() -> int:
+    """Return one random landscape seed for the lifetime of this page session."""
+    if LANDSCAPE_PAGE_SEED_KEY not in st.session_state:
+        st.session_state[LANDSCAPE_PAGE_SEED_KEY] = secrets.randbelow(
+            LANDSCAPE_SEED_UPPER_BOUND
+        )
+    return int(st.session_state[LANDSCAPE_PAGE_SEED_KEY])
 
 
 st.set_page_config(
@@ -1727,7 +1739,7 @@ def render_landscape(
         '<div class="stage-heading">'
         '<div class="section-label">Main stage / population on the fitness field</div>'
         '<div class="stage-hint">LEFT / full field · RIGHT / top performers · '
-        "SHARED SURFACE COLOR / fitness height"
+        "SCROLL / zoom each view · DRAG / rotate"
         "</div></div>",
         unsafe_allow_html=True,
     )
@@ -1740,7 +1752,7 @@ def render_landscape(
             config={
                 "displayModeBar": False,
                 "responsive": True,
-                "scrollZoom": False,
+                "scrollZoom": True,
             },
         )
     return {
@@ -2234,7 +2246,7 @@ def run_default_experiment(demo: str = "Phrase") -> None:
         max_generations=200,
         stagnation_limit=80,
         target_fitness=target_fitness,
-        seed=112,
+        seed=landscape_seed_for_page() if demo == "3D landscape" else 112,
         improvement_tolerance=improvement_tolerance,
     )
     save_experiment(result_key, problem, config, autoplay=True)
@@ -2297,12 +2309,19 @@ def configure_run(demo: str) -> None:
             persist_state="page",
         )
     with basic_columns[4]:
+        seed_key = (
+            "configured_landscape_seed"
+            if demo == "3D landscape"
+            else "configured_phrase_seed"
+        )
         seed = st.number_input(
             "Random seed",
             min_value=0,
-            value=112,
+            value=(
+                landscape_seed_for_page() if demo == "3D landscape" else 112
+            ),
             step=1,
-            key="configured_seed",
+            key=seed_key,
             persist_state="page",
         )
 
