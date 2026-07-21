@@ -70,6 +70,8 @@ LANDSCAPE_COLORSCALE = [
     [1.0, CORAL],
 ]
 LANDSCAPE_DYNAMIC_TRACE_INDICES = (1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13)
+LANDSCAPE_TARGET_TOLERANCE = 1e-5
+LANDSCAPE_IMPROVEMENT_TOLERANCE = 1e-6
 
 
 def playback_speed_label(multiplier: float) -> str:
@@ -468,7 +470,7 @@ st.markdown(
         height: 282px;
     }
 
-    .chart-axis, .chart-tick {
+    .chart-axis, .chart-tick, .chart-reference {
         fill: var(--ink);
         font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     }
@@ -481,6 +483,12 @@ st.markdown(
     }
 
     .chart-tick { font-size: 10px; }
+
+    .chart-reference {
+        font-size: 9px;
+        font-weight: 850;
+        letter-spacing: .05em;
+    }
 
     .fitness-legend {
         display: flex;
@@ -1142,15 +1150,20 @@ def phrase_population_register(
     )
 
 
-def generation_story(snapshot: Any, previous: Any | None) -> str:
+def generation_story(
+    snapshot: Any,
+    previous: Any | None,
+    improvement_tolerance: float = 0.0,
+) -> str:
     counts = Counter(snapshot.creation_methods)
     if snapshot.generation == 0:
         summary = "Random starting population; these scores establish the baseline."
     else:
         change = snapshot.best_fitness - previous.best_fitness
+        change_label = f"{change:.6f}".rstrip("0").rstrip(".")
         summary = (
-            f"Best fitness improved by {change:.2f}."
-            if change > 0
+            f"Best fitness improved by {change_label}."
+            if change > improvement_tolerance
             else "Best fitness held steady while the population explored."
         )
 
@@ -1180,6 +1193,7 @@ def measurement_strip(
 ) -> str:
     generation = f"{snapshot.generation} / {result.generations}"
     members = f"{visible_count} / {result.config.population_size}"
+    fitness_precision = 4 if result.problem_name == "3D peak finder" else 0
     compact_class = " compact-measurements" if compact else ""
     return (
         f'<div class="measurement-strip{compact_class}" data-generation="{generation}" '
@@ -1187,9 +1201,9 @@ def measurement_strip(
         '<div class="measurement-item"><span class="measurement-label">Generation</span>'
         f'<span class="measurement-value">{generation}</span></div>'
         '<div class="measurement-item"><span class="measurement-label">Best fitness</span>'
-        f'<span class="measurement-value">{snapshot.best_fitness:.2f}</span></div>'
+        f'<span class="measurement-value">{snapshot.best_fitness:.{fitness_precision}f}</span></div>'
         '<div class="measurement-item"><span class="measurement-label">Average fitness</span>'
-        f'<span class="measurement-value">{snapshot.average_fitness:.2f}</span></div>'
+        f'<span class="measurement-value">{snapshot.average_fitness:.{fitness_precision}f}</span></div>'
         '<div class="measurement-item"><span class="measurement-label">Members shown</span>'
         f'<span class="measurement-value">{members}</span></div>'
         "</div>"
@@ -1203,6 +1217,7 @@ def compact_fitness_chart(
     minimum_fitness: float = 0.0,
     *,
     workspace: bool = False,
+    reference_fitness: float | None = None,
 ) -> str:
     history = result.history[: generation + 1]
     width = 760
@@ -1216,14 +1231,21 @@ def compact_fitness_chart(
     y_ceiling = max(y_floor + 0.01, float(maximum_fitness))
     y_span = y_ceiling - y_floor
 
+    def y_position(value: float) -> float:
+        clamped = min(y_ceiling, max(y_floor, value))
+        return plot_top + (1 - (clamped - y_floor) / y_span) * (
+            plot_bottom - plot_top
+        )
+
     def point(snapshot: Any, value: float) -> tuple[float, float]:
         x = plot_left + snapshot.generation / x_range * (plot_right - plot_left)
-        clamped = min(y_ceiling, max(y_floor, value))
-        y = plot_top + (1 - (clamped - y_floor) / y_span) * (plot_bottom - plot_top)
-        return x, y
+        return x, y_position(value)
 
-    def score_label(value: float) -> str:
+    def axis_score_label(value: float) -> str:
         return f"{value:.0f}" if y_span > 5 else f"{value:.2f}"
+
+    def series_score_label(value: float) -> str:
+        return f"{value:.0f}" if y_span > 5 else f"{value:.4f}"
 
     workspace_class = " workspace-fitness-panel" if workspace else ""
 
@@ -1249,9 +1271,9 @@ def compact_fitness_chart(
         f'<line x1="{plot_left}" y1="{plot_bottom}" x2="{plot_right}" '
         f'y2="{plot_bottom}" stroke="{CHARCOAL}" stroke-width="1.5" />'
         f'<text class="chart-tick" x="{plot_left - 8}" y="{plot_top + 4}" '
-        f'text-anchor="end">{score_label(y_ceiling)}</text>'
+        f'text-anchor="end">{axis_score_label(y_ceiling)}</text>'
         f'<text class="chart-tick" x="{plot_left - 8}" y="{plot_bottom + 4}" '
-        f'text-anchor="end">{score_label(y_floor)}</text>'
+        f'text-anchor="end">{axis_score_label(y_floor)}</text>'
         f'<text class="chart-tick" x="{plot_left}" y="{plot_bottom + 14}" '
         'text-anchor="middle">0</text>'
         f'<text class="chart-tick" x="{plot_right}" y="{plot_bottom + 14}" '
@@ -1262,16 +1284,30 @@ def compact_fitness_chart(
         f'y="{(plot_top + plot_bottom) / 2}" text-anchor="middle" '
         f'transform="rotate(-90 12 {(plot_top + plot_bottom) / 2})">Fitness</text>'
     )
+    reference_markup = ""
+    if reference_fitness is not None:
+        reference_y = y_position(reference_fitness)
+        reference_label_y = max(plot_top + 2, reference_y - 5)
+        reference_markup = (
+            f'<line x1="{plot_left}" y1="{reference_y:.1f}" '
+            f'x2="{plot_right}" y2="{reference_y:.1f}" stroke="{CHARCOAL}" '
+            'stroke-width="1.5" stroke-dasharray="6 5" />'
+            f'<text class="chart-reference" x="{plot_right - 8}" '
+            f'y="{reference_label_y:.1f}" text-anchor="end">'
+            f"REFERENCE PEAK {reference_fitness:.4f}</text>"
+        )
     return (
         f'<div class="fitness-panel{workspace_class}">'
         '<div class="fitness-legend"><span>Fitness history</span>'
         f'<span style="color:{CORAL}">Best '
-        f"{score_label(history[-1].best_fitness)}</span>"
-        f'<span style="color:#617b98">Average '
-        f"{score_label(history[-1].average_fitness)}</span></div>"
+        f"{series_score_label(history[-1].best_fitness)}</span>"
+        '<span style="color:#617b98" title="Includes mutations and random newcomers">'
+        f"Average {series_score_label(history[-1].average_fitness)} · "
+        "exploration included</span></div>"
         f'<svg viewBox="0 0 {width} {height}" preserveAspectRatio="xMidYMid meet" '
-        'role="img" aria-label="Best and average fitness through the visible generation">'
-        f"{grid_lines}{axes}"
+        'role="img" aria-label="Best and population-average fitness through the visible '
+        'generation; the dashed line marks the reference peak">'
+        f"{grid_lines}{axes}{reference_markup}"
         f'<polyline points="{average_points}" fill="none" stroke="{BLUE}" '
         'stroke-width="3" vector-effect="non-scaling-stroke" />'
         f'<polyline points="{best_points}" fill="none" stroke="{CORAL}" '
@@ -1358,8 +1394,8 @@ def analysis_details(
     )
     return (
         float(np.min(z_grid)) - 0.05,
-        float(np.max(z_grid)) + 0.05,
-        "goal highest point",
+        problem.reference_peak_fitness + 0.05,
+        f"reference peak {problem.reference_peak_fitness:.4f}",
     )
 
 
@@ -1958,7 +1994,11 @@ def render_experiment(
         inspector, chart = st.columns((1, 1), gap="medium", vertical_alignment="top")
         with inspector, st.container(key=f"inspector_panel_{prefix}"):
             st.markdown(
-                generation_story(snapshot, previous_snapshot),
+                generation_story(
+                    snapshot,
+                    previous_snapshot,
+                    result.config.improvement_tolerance,
+                ),
                 unsafe_allow_html=True,
             )
             with st.container(key=f"compact_controls_{prefix}"):
@@ -2107,6 +2147,11 @@ def render_experiment(
                     maximum_fitness=maximum_fitness,
                     minimum_fitness=minimum_fitness,
                     workspace=True,
+                    reference_fitness=(
+                        problem.reference_peak_fitness
+                        if isinstance(problem, LandscapeProblem)
+                        else None
+                    ),
                 ),
                 unsafe_allow_html=True,
             )
@@ -2174,11 +2219,15 @@ def run_default_experiment(demo: str = "Phrase") -> None:
     if demo == "3D landscape":
         problem: PhraseProblem | LandscapeProblem = LandscapeProblem()
         result_key = "3D landscape"
-        target_fitness = None
+        target_fitness = (
+            problem.reference_peak_fitness - LANDSCAPE_TARGET_TOLERANCE
+        )
+        improvement_tolerance = LANDSCAPE_IMPROVEMENT_TOLERANCE
     else:
         problem = PhraseProblem()
         result_key = "Phrase"
         target_fitness = problem.maximum_fitness
+        improvement_tolerance = 0.0
 
     config = EvolutionConfig(
         population_size=120,
@@ -2186,6 +2235,7 @@ def run_default_experiment(demo: str = "Phrase") -> None:
         stagnation_limit=80,
         target_fitness=target_fitness,
         seed=112,
+        improvement_tolerance=improvement_tolerance,
     )
     save_experiment(result_key, problem, config, autoplay=True)
 
@@ -2335,10 +2385,14 @@ def configure_run(demo: str) -> None:
         if demo == "Phrase":
             problem = PhraseProblem(target=target)
             target_fitness = problem.maximum_fitness
+            improvement_tolerance = 0.0
             result_key = "Phrase"
         else:
             problem = LandscapeProblem(mutation_scale=float(mutation_scale))
-            target_fitness = None
+            target_fitness = (
+                problem.reference_peak_fitness - LANDSCAPE_TARGET_TOLERANCE
+            )
+            improvement_tolerance = LANDSCAPE_IMPROVEMENT_TOLERANCE
             result_key = "3D landscape"
 
         config = EvolutionConfig(
@@ -2351,6 +2405,7 @@ def configure_run(demo: str) -> None:
             stagnation_limit=int(stagnation_limit),
             target_fitness=target_fitness,
             seed=int(seed),
+            improvement_tolerance=improvement_tolerance,
         )
         save_experiment(
             result_key,

@@ -28,9 +28,11 @@ def main() -> None:
     if args.demo == "phrase":
         problem = PhraseProblem(args.target)
         target_fitness = problem.maximum_fitness
+        improvement_tolerance = 0.0
     else:
         problem = LandscapeProblem()
-        target_fitness = None
+        target_fitness = problem.reference_peak_fitness - 1e-5
+        improvement_tolerance = 1e-6
 
     config = EvolutionConfig(
         population_size=args.population,
@@ -38,6 +40,7 @@ def main() -> None:
         stagnation_limit=args.stagnation,
         target_fitness=target_fitness,
         seed=args.seed,
+        improvement_tolerance=improvement_tolerance,
     )
     result = GeneticAlgorithm(problem, config).run()
     print(f"Problem: {result.problem_name}")

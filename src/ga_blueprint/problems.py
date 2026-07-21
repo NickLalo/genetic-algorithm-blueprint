@@ -84,6 +84,11 @@ class LandscapeProblem:
     def name(self) -> str:
         return "3D peak finder"
 
+    @property
+    def reference_peak_fitness(self) -> float:
+        """Numerically verified peak of the unconstrained benchmark landscape."""
+        return self.fitness((2.63041946, 2.13956663))
+
     def create_genome(self, rng: random.Random) -> Point:
         return (
             rng.uniform(self.lower_bound, self.upper_bound),

@@ -1,5 +1,6 @@
 import json
 
+import pytest
 from streamlit.testing.v1 import AppTest
 
 
@@ -287,6 +288,24 @@ def test_landscape_ui_run_has_no_exceptions() -> None:
 
     assert not list(app.exception)
     assert len(app.get("plotly_chart")) == 1
+    result = app.session_state["experiment"][2]
+    assert result.stop_reason == "target fitness reached"
+    assert result.generations < result.config.max_generations
+    assert (
+        app.session_state["experiment"][1].reference_peak_fitness
+        - result.history[-1].best_fitness
+        <= 1e-5
+    )
+    assert result.config.improvement_tolerance == 1e-6
+    assert result.config.target_fitness == pytest.approx(
+        app.session_state["experiment"][1].reference_peak_fitness - 1e-5
+    )
+    assert f"{result.history[0].best_fitness:.4f}" in measurement_markup(app)
+    fitness_markup = next(
+        block.value for block in app.markdown if 'class="fitness-panel' in block.value
+    )
+    assert "REFERENCE PEAK 1.2430" in fitness_markup
+    assert "exploration included" in fitness_markup
 
     next(
         slider for slider in app.slider if slider.label == "Top X performers"

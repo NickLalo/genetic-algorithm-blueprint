@@ -9,6 +9,25 @@ from ga_blueprint import (
 )
 
 
+class TinyImprovementProblem:
+    name = "Tiny continuous improvements"
+
+    def create_genome(self, rng: object) -> float:
+        return 0.0
+
+    def fitness(self, genome: float) -> float:
+        return genome
+
+    def crossover(self, parent_a: float, parent_b: float, rng: object) -> float:
+        return max(parent_a, parent_b)
+
+    def mutate(self, genome: float, rng: object) -> float:
+        return genome + 1e-12
+
+    def display(self, genome: float) -> str:
+        return str(genome)
+
+
 def test_allocate_counts_keeps_exact_population_size() -> None:
     counts = allocate_counts(101, (40, 10, 40, 10))
 
@@ -39,6 +58,33 @@ def test_config_requires_at_least_one_survivor_after_rounding() -> None:
             mutation_percent=5,
             random_percent=85,
         )
+
+
+@pytest.mark.parametrize("tolerance", [-1.0, float("inf"), float("nan")])
+def test_config_rejects_invalid_improvement_tolerance(tolerance: float) -> None:
+    with pytest.raises(ValueError, match="improvement_tolerance"):
+        EvolutionConfig(improvement_tolerance=tolerance)
+
+
+def test_stagnation_ignores_sub_tolerance_floating_point_changes() -> None:
+    config = EvolutionConfig(
+        population_size=4,
+        survive_percent=25,
+        crossover_percent=0,
+        mutation_percent=75,
+        random_percent=0,
+        max_generations=10,
+        stagnation_limit=3,
+        target_fitness=None,
+        improvement_tolerance=1e-9,
+        seed=4,
+    )
+
+    result = GeneticAlgorithm(TinyImprovementProblem(), config).run()
+
+    assert result.generations == 3
+    assert result.stop_reason == "no fitness improvement for 3 generations"
+    assert result.best.fitness > 0
 
 
 def test_population_does_not_shrink_between_generations() -> None:
@@ -155,3 +201,9 @@ def test_landscape_genomes_stay_in_bounds() -> None:
         for genome in snapshot.genomes
         for coordinate in genome
     )
+
+
+def test_landscape_reference_peak_matches_the_benchmark_maximum() -> None:
+    problem = LandscapeProblem()
+
+    assert problem.reference_peak_fitness == pytest.approx(1.243035963793206)

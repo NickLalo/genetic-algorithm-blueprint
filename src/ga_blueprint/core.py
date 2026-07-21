@@ -51,6 +51,7 @@ class EvolutionConfig:
     stagnation_limit: int | None = 100
     target_fitness: float | None = None
     seed: int = 112
+    improvement_tolerance: float = 0.0
 
     def __post_init__(self) -> None:
         if self.population_size < 4:
@@ -59,6 +60,10 @@ class EvolutionConfig:
             raise ValueError("max_generations must be at least 1")
         if self.stagnation_limit is not None and self.stagnation_limit < 1:
             raise ValueError("stagnation_limit must be at least 1 or None")
+        if not math.isfinite(self.improvement_tolerance):
+            raise ValueError("improvement_tolerance must be finite")
+        if self.improvement_tolerance < 0:
+            raise ValueError("improvement_tolerance cannot be negative")
 
         percentages = self.percentages
         if any(percent < 0 for percent in percentages):
@@ -154,11 +159,11 @@ class GeneticAlgorithm(Generic[Genome]):
         self._evaluate_and_sort()
 
         history = [self._snapshot(0)]
-        best_fitness = history[0].best_fitness
+        last_meaningful_fitness = history[0].best_fitness
         last_improvement = 0
         stop_reason = "maximum generations reached"
 
-        if self._target_reached(best_fitness):
+        if self._target_reached(history[0].best_fitness):
             stop_reason = "target fitness reached"
         else:
             for generation in range(1, self.config.max_generations + 1):
@@ -167,8 +172,11 @@ class GeneticAlgorithm(Generic[Genome]):
                 snapshot = self._snapshot(generation)
                 history.append(snapshot)
 
-                if snapshot.best_fitness > best_fitness:
-                    best_fitness = snapshot.best_fitness
+                if (
+                    snapshot.best_fitness
+                    > last_meaningful_fitness + self.config.improvement_tolerance
+                ):
+                    last_meaningful_fitness = snapshot.best_fitness
                     last_improvement = generation
 
                 if self._target_reached(snapshot.best_fitness):
