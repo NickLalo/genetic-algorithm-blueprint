@@ -58,7 +58,7 @@ PLOTLY_ORIGIN_SYMBOLS = {
     "survivor": "circle",
     "crossover": "square",
     "mutation": "diamond",
-    "new": "cross",
+    "new": "square",
 }
 PLAYBACK_SPEEDS = tuple(step / 4 for step in range(1, 13))
 # Preserve the cadence previously reached at 1.75× as the new 1× Normal.
@@ -1744,7 +1744,7 @@ def render_landscape(
         '<div class="stage-heading">'
         '<div class="section-label">Main stage / population on the fitness field</div>'
         '<div class="stage-hint">LEFT / full field · RIGHT / top performers · '
-        "SCROLL / zoom · DRAG / rotate · WASD + ARROWS / orbit"
+        "SCROLL / zoom · DRAG / rotate · WASD + ARROWS / pan"
         "</div></div>",
         unsafe_allow_html=True,
     )
@@ -1861,9 +1861,14 @@ def install_control_shortcuts(top_x_key: str, reset_top_x_key: str) -> None:
                     button = buttonWith("Pause") || buttonWith("Play");
                 } else {
                     const paused = Boolean(buttonWith("Play"));
-                    if (paused && (event.key === "ArrowLeft" || event.key.toLowerCase() === "a")) {
+                    const key = event.key.toLowerCase();
+                    if (event.shiftKey && key === "q") {
+                        button = buttonWith("Start");
+                    } else if (event.shiftKey && key === "e") {
+                        button = buttonWith("End");
+                    } else if (paused && key === "q") {
                         button = buttonWith("− Step");
-                    } else if (paused && (event.key === "ArrowRight" || event.key.toLowerCase() === "d")) {
+                    } else if (paused && key === "e") {
                         button = buttonWith("+ Step");
                     }
                 }
@@ -1933,6 +1938,56 @@ def install_landscape_camera_controls(plot_key: str) -> None:
                 let hovered = false;
                 let focused = false;
                 let activeScene = "scene";
+                const liveCameras = {{}};
+                const copyVector = (vector, fallback) => ({{
+                    x: vector && Number.isFinite(vector.x) ? vector.x : fallback.x,
+                    y: vector && Number.isFinite(vector.y) ? vector.y : fallback.y,
+                    z: vector && Number.isFinite(vector.z) ? vector.z : fallback.z,
+                }});
+                const copyCamera = (camera) => ({{
+                    ...camera,
+                    center: copyVector(camera && camera.center, {{x: 0, y: 0, z: 0}}),
+                    eye: copyVector(camera && camera.eye, {{x: 1.4, y: -1.55, z: 1.0}}),
+                    up: copyVector(camera && camera.up, {{x: 0, y: 0, z: 1}}),
+                }});
+                const rememberCamera = (sceneName, camera) => {{
+                    if (camera) liveCameras[sceneName] = copyCamera(camera);
+                }};
+                const onRelayout = (update) => {{
+                    rememberCamera("scene", update && update["scene.camera"]);
+                    rememberCamera("scene2", update && update["scene2.camera"]);
+                }};
+                const currentCamera = (sceneName) => {{
+                    if (liveCameras[sceneName]) return copyCamera(liveCameras[sceneName]);
+                    const fullScene = chart._fullLayout && chart._fullLayout[sceneName];
+                    if (fullScene && fullScene.camera) return copyCamera(fullScene.camera);
+                    const sceneLayout = chart.layout && chart.layout[sceneName];
+                    return copyCamera(sceneLayout && sceneLayout.camera);
+                }};
+                const subtract = (left, right) => ({{
+                    x: left.x - right.x,
+                    y: left.y - right.y,
+                    z: left.z - right.z,
+                }});
+                const cross = (left, right) => ({{
+                    x: left.y * right.z - left.z * right.y,
+                    y: left.z * right.x - left.x * right.z,
+                    z: left.x * right.y - left.y * right.x,
+                }});
+                const normalize = (vector, fallback) => {{
+                    const length = Math.hypot(vector.x, vector.y, vector.z);
+                    if (length < 1e-9) return fallback;
+                    return {{
+                        x: vector.x / length,
+                        y: vector.y / length,
+                        z: vector.z / length,
+                    }};
+                }};
+                const shifted = (vector, right, up, horizontal, vertical, step) => ({{
+                    x: vector.x + step * (horizontal * right.x + vertical * up.x),
+                    y: vector.y + step * (horizontal * right.y + vertical * up.y),
+                    z: vector.z + step * (horizontal * right.z + vertical * up.z),
+                }});
                 const selectScene = (event) => {{
                     const bounds = chart.getBoundingClientRect();
                     activeScene = event.clientX < bounds.left + bounds.width * 0.49
@@ -1956,47 +2011,53 @@ def install_landscape_camera_controls(plot_key: str) -> None:
                         return;
                     }}
                     const key = event.key.toLowerCase();
-                    const yawDelta = key === "a" || event.key === "ArrowLeft"
-                        ? -0.12
+                    const horizontal = key === "a" || event.key === "ArrowLeft"
+                        ? -1
                         : key === "d" || event.key === "ArrowRight"
-                            ? 0.12
+                            ? 1
                             : 0;
-                    const pitchDelta = key === "w" || event.key === "ArrowUp"
-                        ? 0.10
+                    const vertical = key === "w" || event.key === "ArrowUp"
+                        ? 1
                         : key === "s" || event.key === "ArrowDown"
-                            ? -0.10
+                            ? -1
                             : 0;
-                    if (!yawDelta && !pitchDelta) return;
+                    if (!horizontal && !vertical) return;
 
-                    const sceneLayout = chart.layout && chart.layout[activeScene];
-                    const camera = sceneLayout && sceneLayout.camera
-                        ? sceneLayout.camera
-                        : {{eye: {{x: 1.4, y: -1.55, z: 1.0}}}};
-                    const eye = camera.eye || {{x: 1.4, y: -1.55, z: 1.0}};
-                    const radius = Math.max(
+                    const camera = currentCamera(activeScene);
+                    const forward = normalize(
+                        subtract(camera.center, camera.eye),
+                        {{x: 0, y: 0, z: -1}}
+                    );
+                    const right = normalize(
+                        cross(forward, camera.up),
+                        {{x: 1, y: 0, z: 0}}
+                    );
+                    const screenUp = normalize(
+                        cross(right, forward),
+                        {{x: 0, y: 1, z: 0}}
+                    );
+                    const viewingDistance = Math.max(
                         0.05,
-                        Math.hypot(eye.x || 0, eye.y || 0, eye.z || 0)
+                        Math.hypot(
+                            camera.eye.x - camera.center.x,
+                            camera.eye.y - camera.center.y,
+                            camera.eye.z - camera.center.z
+                        )
                     );
-                    const yaw = Math.atan2(eye.y || 0, eye.x || 0) + yawDelta;
-                    const currentPitch = Math.asin(
-                        Math.max(-1, Math.min(1, (eye.z || 0) / radius))
-                    );
-                    const pitch = Math.max(
-                        -Math.PI * 0.44,
-                        Math.min(Math.PI * 0.44, currentPitch + pitchDelta)
-                    );
-                    const planarRadius = radius * Math.cos(pitch);
+                    const step = viewingDistance * 0.045;
                     const nextCamera = {{
                         ...camera,
-                        eye: {{
-                            x: planarRadius * Math.cos(yaw),
-                            y: planarRadius * Math.sin(yaw),
-                            z: radius * Math.sin(pitch),
-                        }},
+                        center: shifted(
+                            camera.center, right, screenUp, horizontal, vertical, step
+                        ),
+                        eye: shifted(
+                            camera.eye, right, screenUp, horizontal, vertical, step
+                        ),
                     }};
 
                     event.preventDefault();
                     event.stopImmediatePropagation();
+                    rememberCamera(activeScene, nextCamera);
                     window.Plotly.relayout(chart, {{
                         [`${{activeScene}}.camera`]: nextCamera,
                     }});
@@ -2005,7 +2066,7 @@ def install_landscape_camera_controls(plot_key: str) -> None:
                 chart.tabIndex = 0;
                 chart.setAttribute(
                     "aria-label",
-                    "Interactive fitness landscape. Use W A S D or arrow keys to orbit the active view."
+                    "Interactive fitness landscape. Use W A S D or arrow keys to pan the active view."
                 );
                 chart.setAttribute(
                     "aria-keyshortcuts",
@@ -2017,6 +2078,7 @@ def install_landscape_camera_controls(plot_key: str) -> None:
                 chart.addEventListener("pointerdown", onPointerDown);
                 chart.addEventListener("focus", onFocus);
                 chart.addEventListener("blur", onBlur);
+                if (typeof chart.on === "function") chart.on("plotly_relayout", onRelayout);
                 document.addEventListener("keydown", onKeyDown, true);
 
                 window[controllerKey] = {{
@@ -2027,6 +2089,9 @@ def install_landscape_camera_controls(plot_key: str) -> None:
                         chart.removeEventListener("pointerdown", onPointerDown);
                         chart.removeEventListener("focus", onFocus);
                         chart.removeEventListener("blur", onBlur);
+                        if (typeof chart.removeListener === "function") {{
+                            chart.removeListener("plotly_relayout", onRelayout);
+                        }}
                         document.removeEventListener("keydown", onKeyDown, true);
                     }},
                 }};
@@ -2230,10 +2295,10 @@ def render_experiment(
                     with hotkey_column:
                         st.markdown(
                             '<div class="hotkey-panel">'
-                            '<span class="hotkey-item"><kbd>Return</kbd> Start</span>'
+                            '<span class="hotkey-item"><kbd>Return / ⇧ Q</kbd> Start</span>'
                             '<span class="hotkey-item"><kbd>Space</kbd> Play/Pause</span>'
-                            '<span class="hotkey-item"><kbd>← / A</kbd> − Step</span>'
-                            '<span class="hotkey-item"><kbd>→ / D</kbd> + Step</span>'
+                            '<span class="hotkey-item"><kbd>Q / E</kbd> − / + Step</span>'
+                            '<span class="hotkey-item"><kbd>⇧ E</kbd> End</span>'
                             "</div>",
                             unsafe_allow_html=True,
                         )

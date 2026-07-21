@@ -87,7 +87,22 @@ def test_phrase_ui_run_has_no_exceptions() -> None:
         group for group in app.get("button_group") if group.label == "Population"
     )
     assert all(button.label != "Expand analysis ↗" for button in app.button)
-    assert any("<kbd>Return</kbd> Start" in block.value for block in app.markdown)
+    assert any(
+        "<kbd>Return / ⇧ Q</kbd> Start" in block.value
+        and "<kbd>Q / E</kbd> − / + Step" in block.value
+        and "<kbd>⇧ E</kbd> End" in block.value
+        for block in app.markdown
+    )
+    shortcut_script = next(
+        element.proto.body
+        for element in app.get("html")
+        if "__gaKeyboardHandler" in element.proto.body
+    )
+    assert 'event.shiftKey && key === "q"' in shortcut_script
+    assert 'event.shiftKey && key === "e"' in shortcut_script
+    assert 'paused && key === "q"' in shortcut_script
+    assert 'paused && key === "e"' in shortcut_script
+    assert "ArrowLeft" not in shortcut_script
     fitness_position = next(
         index
         for index, block in enumerate(app.markdown)
@@ -367,6 +382,10 @@ def test_switching_from_phrase_starts_a_stable_landscape_run() -> None:
     assert field_spec["data"][7]["scene"] == "scene2"
     assert field_spec["data"][0]["coloraxis"] == "coloraxis"
     assert field_spec["data"][7]["coloraxis"] == "coloraxis"
+    assert field_spec["data"][5]["marker"]["symbol"] == "square"
+    assert field_spec["data"][5]["marker"]["color"] == "#e5ca74"
+    assert field_spec["data"][12]["marker"]["symbol"] == "square"
+    assert field_spec["data"][12]["marker"]["color"] == "#e5ca74"
     assert "colorbar" in field_spec["layout"]["coloraxis"]
     assert field_spec["layout"]["coloraxis"]["colorbar"]["y"] == 0.52
     assert "colorbar" not in field_spec["data"][0]
@@ -387,7 +406,7 @@ def test_switching_from_phrase_starts_a_stable_landscape_run() -> None:
         for block in app.markdown
     )
     assert any(
-        "SCROLL / zoom · DRAG / rotate · WASD + ARROWS / orbit" in block.value
+        "SCROLL / zoom · DRAG / rotate · WASD + ARROWS / pan" in block.value
         for block in app.markdown
     )
     camera_script = next(
@@ -400,6 +419,9 @@ def test_switching_from_phrase_starts_a_stable_landscape_run() -> None:
     assert 'key === "w" || event.key === "ArrowUp"' in camera_script
     assert 'key === "a" || event.key === "ArrowLeft"' in camera_script
     assert "Math.hypot" in camera_script
+    assert 'chart.on("plotly_relayout", onRelayout)' in camera_script
+    assert "center: shifted(" in camera_script
+    assert "eye: shifted(" in camera_script
     assert "window.Plotly.relayout" in camera_script
     assert 'document.addEventListener("keydown", onKeyDown, true)' in camera_script
 
