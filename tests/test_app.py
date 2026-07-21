@@ -1,0 +1,347 @@
+import json
+
+from streamlit.testing.v1 import AppTest
+
+
+def open_configuration(app: AppTest) -> AppTest:
+    app = (
+        next(button for button in app.button if button.key == "configure_button")
+        .click()
+        .run()
+    )
+    next(
+        toggle for toggle in app.toggle if toggle.label == "Play automatically"
+    ).set_value(False).run()
+    return app
+
+
+def run_evolution(app: AppTest) -> AppTest:
+    return (
+        next(button for button in app.button if button.key == "configured_run")
+        .click()
+        .run()
+    )
+
+
+def population_row_count(app: AppTest) -> int:
+    register = next(
+        block.value
+        for block in app.markdown
+        if 'class="population-register population-focus"' in block.value
+    )
+    return register.count('class="population-row ')
+
+
+def measurement_markup(app: AppTest) -> str:
+    return next(
+        block.value
+        for block in app.markdown
+        if 'class="measurement-strip' in block.value
+    )
+
+
+def measurement_attribute(app: AppTest, name: str) -> str:
+    markup = measurement_markup(app)
+    marker = f'data-{name}="'
+    return markup.split(marker, maxsplit=1)[1].split('"', maxsplit=1)[0]
+
+
+def test_phrase_ui_run_has_no_exceptions() -> None:
+    app = AppTest.from_file("app.py", default_timeout=20).run()
+
+    assert (
+        next(button for button in app.button if button.key == "configure_button").icon
+        == ":material/keyboard_arrow_down:"
+    )
+    app = open_configuration(app)
+    assert (
+        next(button for button in app.button if button.key == "configure_button").icon
+        == ":material/keyboard_arrow_up:"
+    )
+    assert app.text_input[0].value == "Genetic Algorithm"
+    assert (
+        next(item for item in app.number_input if item.label == "Random seed").value
+        == 112
+    )
+    app = run_evolution(app)
+
+    assert not list(app.exception)
+    assert len(app.metric) == 0
+    assert len(app.get("plotly_chart")) == 0
+    assert measurement_attribute(app, "members") == "12 / 120"
+    assert population_row_count(app) == 12
+    assert any('class="fitness-panel' in block.value for block in app.markdown)
+    fitness_markup = next(
+        block.value for block in app.markdown if 'class="fitness-panel' in block.value
+    )
+    assert "workspace-fitness-panel" in fitness_markup
+    assert 'viewBox="0 0 760 280"' in fitness_markup
+    assert 'preserveAspectRatio="xMidYMid meet"' in fitness_markup
+    assert "compact-measurements" in measurement_markup(app)
+    assert 'class="chart-axis x-axis-label"' in fitness_markup
+    assert 'class="chart-axis y-axis-label"' in fitness_markup
+    assert all("Matching genes" not in block.value for block in app.markdown)
+    assert next(
+        group for group in app.get("button_group") if group.label == "Population"
+    )
+    assert all(button.label != "Expand analysis ↗" for button in app.button)
+    assert any("<kbd>Return</kbd> Start" in block.value for block in app.markdown)
+    fitness_position = next(
+        index
+        for index, block in enumerate(app.markdown)
+        if 'class="fitness-panel' in block.value
+    )
+    population_position = next(
+        index
+        for index, block in enumerate(app.markdown)
+        if 'class="population-register population-focus"' in block.value
+    )
+    assert fitness_position < population_position
+
+
+def test_quick_start_advances_one_generation_without_stalling() -> None:
+    app = AppTest.from_file("app.py", default_timeout=20).run()
+
+    assert any(
+        "Watch a Population Evolve to Spell" in block.value
+        and 'class="title-accent">Genetic Algorithm</span>' in block.value
+        for block in app.markdown
+    )
+    next(button for button in app.button if button.key == "quick_start").click().run()
+    assert len(app.get("html")) == 2
+    timer_script = next(
+        element.proto.body
+        for element in app.get("html")
+        if "__gaAnimationTimer" in element.proto.body
+    )
+    assert "}, 274);" in timer_script
+    assert all(selectbox.label != "Frame step" for selectbox in app.selectbox)
+    speed = next(
+        selectbox for selectbox in app.selectbox if selectbox.label == "Playback speed"
+    )
+    assert speed.value == 1.0
+    assert speed.options == [
+        "Speed: 0.25×",
+        "Speed: 0.5×",
+        "Speed: 0.75×",
+        "Speed: 1× · Normal",
+        "Speed: 1.25×",
+        "Speed: 1.5×",
+        "Speed: 1.75×",
+        "Speed: 2×",
+        "Speed: 2.25×",
+        "Speed: 2.5×",
+        "Speed: 2.75×",
+        "Speed: 3×",
+    ]
+
+    next(
+        button for button in app.button if button.label == "Advance animation frame"
+    ).click().run()
+    assert measurement_attribute(app, "generation").startswith("1 /")
+    next(
+        button for button in app.button if button.label == "Advance animation frame"
+    ).click().run()
+
+    assert not list(app.exception)
+    assert measurement_attribute(app, "generation").startswith("2 /")
+    assert any(button.label == "Ⅱ Pause" for button in app.button)
+
+
+def test_phrase_ui_can_step_and_filter_to_top_x() -> None:
+    app = AppTest.from_file("app.py", default_timeout=20).run()
+    app = open_configuration(app)
+    app = run_evolution(app)
+
+    next(button for button in app.button if button.label == "+ Step").click().run()
+    assert measurement_attribute(app, "generation").startswith("1 /")
+    story_markup = next(
+        block.value
+        for block in app.markdown
+        if 'class="composition-strip"' in block.value
+    )
+    assert story_markup.index("<p>") < story_markup.index('class="sidebar-index"')
+    assert "X · Crossover 12" in story_markup
+    assert "N · New 12" in story_markup
+
+    next(
+        slider for slider in app.slider if slider.label == "Top X performers"
+    ).set_value(40).run()
+
+    assert not list(app.exception)
+    assert measurement_attribute(app, "members") == "40 / 120"
+    assert population_row_count(app) == 40
+
+    next(
+        button for button in app.button if button.label == "Reset top performers"
+    ).click().run()
+
+    top_x = next(slider for slider in app.slider if slider.label == "Top X performers")
+    assert top_x.value == 12
+    assert measurement_attribute(app, "members") == "12 / 120"
+    assert population_row_count(app) == 12
+    shortcut_script = next(
+        element.proto.body
+        for element in app.get("html")
+        if "__gaTopXDoubleClickHandler" in element.proto.body
+    )
+    assert 'addEventListener("dblclick", resetTopX)' in shortcut_script
+    assert (
+        ".st-key-playback_1_top_x [data-testid='stSlider']" in shortcut_script
+    )
+    assert "[data-baseweb='slider']" not in shortcut_script
+
+
+def test_all_members_expands_population_without_changing_filter_spacing() -> None:
+    app = AppTest.from_file("app.py", default_timeout=20).run()
+    next(button for button in app.button if button.key == "quick_start").click().run()
+
+    population_control = next(
+        group for group in app.get("button_group") if group.label == "Population"
+    )
+    population_control.set_value("All members").run()
+
+    register = next(
+        block.value
+        for block in app.markdown
+        if 'class="population-register population-focus population-all"' in block.value
+    )
+    top_x = next(slider for slider in app.slider if slider.label == "Top X performers")
+    assert not list(app.exception)
+    assert register.count('class="population-row ') == 120
+    assert "population-resize" not in register
+    assert measurement_attribute(app, "members") == "120 / 120"
+    assert top_x.disabled
+
+    next(
+        group for group in app.get("button_group") if group.label == "Population"
+    ).set_value("Top performers").run()
+
+    assert population_row_count(app) == 12
+    assert not next(
+        slider for slider in app.slider if slider.label == "Top X performers"
+    ).disabled
+
+
+def test_phrase_ui_playback_reaches_the_end() -> None:
+    app = AppTest.from_file("app.py", default_timeout=20).run()
+    app = open_configuration(app)
+    next(
+        number_input
+        for number_input in app.number_input
+        if number_input.label == "Maximum generations"
+    ).set_value(10)
+    app = run_evolution(app)
+
+    next(
+        selectbox for selectbox in app.selectbox if selectbox.label == "Playback speed"
+    ).set_value(3.0)
+    next(button for button in app.button if button.label == "▶ Play").click().run()
+    for _ in range(10):
+        next(
+            button for button in app.button if button.label == "Advance animation frame"
+        ).click().run()
+
+    assert not list(app.exception)
+    assert measurement_attribute(app, "generation") == "10 / 10"
+    assert any(button.label == "▶ Play" for button in app.button)
+
+
+def test_start_rewinds_and_keeps_playback_running() -> None:
+    app = AppTest.from_file("app.py", default_timeout=20).run()
+    next(button for button in app.button if button.key == "quick_start").click().run()
+    next(
+        button for button in app.button if button.label == "Advance animation frame"
+    ).click().run()
+
+    next(button for button in app.button if button.label == "Start").click().run()
+
+    assert not list(app.exception)
+    assert measurement_attribute(app, "generation").startswith("0 /")
+    assert any(button.label == "Ⅱ Pause" for button in app.button)
+    assert any(button.label == "Advance animation frame" for button in app.button)
+
+
+def test_phrase_ui_handles_a_run_that_finishes_at_generation_zero() -> None:
+    app = AppTest.from_file("app.py", default_timeout=20).run()
+    app = open_configuration(app)
+    app.text_input[0].set_value("a")
+    app = run_evolution(app)
+
+    assert not list(app.exception)
+    assert measurement_attribute(app, "generation") == "0 / 0"
+    assert next(button for button in app.button if button.label == "▶ Play").disabled
+
+
+def test_landscape_ui_run_has_no_exceptions() -> None:
+    app = AppTest.from_file("app.py", default_timeout=20).run()
+
+    app.radio[0].set_value("3D landscape").run()
+    assert any(
+        "Watch a Population Evolve to Reach the" in block.value
+        and 'class="title-accent">Peak</span>' in block.value
+        for block in app.markdown
+    )
+    app = open_configuration(app)
+    app = run_evolution(app)
+
+    assert not list(app.exception)
+    assert len(app.get("plotly_chart")) == 1
+
+    next(
+        slider for slider in app.slider if slider.label == "Top X performers"
+    ).set_value(9).run()
+
+    assert not list(app.exception)
+    assert measurement_attribute(app, "members") == "9 / 120"
+
+
+def test_switching_from_phrase_starts_a_stable_landscape_run() -> None:
+    app = AppTest.from_file("app.py", default_timeout=20).run()
+    next(button for button in app.button if button.key == "quick_start").click().run()
+    phrase_run_serial = app.session_state["run_serial"]
+
+    app.radio[0].set_value("3D landscape").run()
+
+    assert not list(app.exception)
+    assert app.session_state["experiment"][0] == "3D landscape"
+    assert app.session_state["run_serial"] == phrase_run_serial + 1
+    assert measurement_attribute(app, "generation").startswith("0 /")
+    assert any(button.label == "Ⅱ Pause" for button in app.button)
+    field_plot = app.get("plotly_chart")[0]
+    field_plot_id = field_plot.proto.id
+    field_spec = json.loads(field_plot.proto.spec)
+    assert len(field_spec["data"]) == 7
+    assert field_spec["layout"]["height"] == 410
+    assert field_spec["layout"]["uirevision"] == "playback_2"
+    assert any(
+        "Fitness field legend" in block.value and "Best path" in block.value
+        for block in app.markdown
+    )
+
+    next(
+        button for button in app.button if button.label == "Advance animation frame"
+    ).click().run()
+
+    assert not list(app.exception)
+    assert measurement_attribute(app, "generation").startswith("1 /")
+    updated_field_plot = app.get("plotly_chart")[0]
+    assert updated_field_plot.proto.id == field_plot_id
+    assert len(json.loads(updated_field_plot.proto.spec)["data"]) == 7
+
+
+def test_how_this_works_page_and_back_button_render() -> None:
+    app = AppTest.from_file("app.py", default_timeout=20).run()
+
+    next(
+        button for button in app.button if button.label == "How this works →"
+    ).click().run()
+
+    assert not list(app.exception)
+    assert any("How this works" in block.value for block in app.markdown)
+    assert [button.label for button in app.button] == ["← Back to workbench"]
+
+    app.button[0].click().run()
+
+    assert not list(app.exception)
+    assert any(button.key == "configure_button" for button in app.button)

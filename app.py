@@ -1,0 +1,2229 @@
+"""Interactive Streamlit front end for the included genetic algorithm demos."""
+
+from __future__ import annotations
+
+from collections import Counter
+import html
+import json
+from typing import Any
+
+import numpy as np
+import plotly.graph_objects as go
+import streamlit as st
+
+from ga_blueprint import (
+    EvolutionConfig,
+    GeneticAlgorithm,
+    LandscapeProblem,
+    PhraseProblem,
+)
+from ga_blueprint.guide import render_how_this_works
+
+
+PAPER = "#fffaf0"
+CREAM = "#f2eddf"
+CHARCOAL = "#292a26"
+MINT = "#a7d7c5"
+BLUE = "#9db7d5"
+CORAL = "#d98778"
+YELLOW = "#e5ca74"
+LAVENDER = "#b8acd0"
+WARM_GRAY = "#d6cdbd"
+
+ORIGIN_COLORS = {
+    "initial": WARM_GRAY,
+    "survivor": MINT,
+    "crossover": BLUE,
+    "mutation": CORAL,
+    "new": YELLOW,
+}
+ORIGIN_LABELS = {
+    "initial": "Initial",
+    "survivor": "Survivor",
+    "crossover": "Crossover",
+    "mutation": "Mutation",
+    "new": "New",
+}
+ORIGIN_SYMBOLS = {
+    "initial": "I",
+    "survivor": "S",
+    "crossover": "X",
+    "mutation": "M",
+    "new": "N",
+}
+PLOTLY_ORIGIN_SYMBOLS = {
+    "initial": "x",
+    "survivor": "circle",
+    "crossover": "square",
+    "mutation": "diamond",
+    "new": "cross",
+}
+PLAYBACK_SPEEDS = tuple(step / 4 for step in range(1, 13))
+# Preserve the cadence previously reached at 1.75× as the new 1× Normal.
+NORMAL_PLAYBACK_DELAY_SECONDS = 0.48 / 1.75
+
+
+def playback_speed_label(multiplier: float) -> str:
+    value = f"{multiplier:.2f}".rstrip("0").rstrip(".")
+    normal_label = " · Normal" if multiplier == 1.0 else ""
+    return f"Speed: {value}×{normal_label}"
+
+
+st.set_page_config(
+    page_title="Watch a Population Evolve",
+    page_icon="🧬",
+    layout="wide",
+    initial_sidebar_state="collapsed",
+)
+
+st.markdown(
+    """
+    <style>
+    :root {
+        --paper: #fffaf0;
+        --cream: #f2eddf;
+        --ink: #292a26;
+        --mint: #a7d7c5;
+        --blue: #9db7d5;
+        --coral: #d98778;
+        --yellow: #e5ca74;
+        --lavender: #b8acd0;
+        --warm-gray: #d6cdbd;
+        --title-accent: #a64f43;
+        --origin-initial: #d6cdbd;
+        --origin-survivor: #a7d7c5;
+        --origin-crossover: #9db7d5;
+        --origin-mutation: #d98778;
+        --origin-new: #e5ca74;
+    }
+
+    html, body, [class*="st-"] {
+        color: var(--ink);
+    }
+
+    [data-testid="stAppViewContainer"] {
+        background: var(--cream);
+    }
+
+    [data-testid="stHeader"],
+    [data-testid="stToolbar"],
+    [data-testid="stDecoration"],
+    #MainMenu {
+        display: none !important;
+    }
+
+    [data-testid="stMain"] {
+        scrollbar-gutter: stable;
+    }
+
+    .block-container {
+        max-width: 1800px;
+        padding-top: .8rem;
+        padding-bottom: 1.2rem;
+    }
+
+    .hero-panel {
+        background: var(--paper);
+        border: 3px solid var(--ink);
+        border-radius: 3px;
+        box-shadow: 5px 5px 0 var(--blue);
+        margin: 0 5px .65rem 0;
+        padding: .55rem 1rem .65rem;
+    }
+
+    .hero-meta {
+        align-items: center;
+        display: flex;
+        flex-wrap: wrap;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: .72rem;
+        font-weight: 750;
+        gap: .75rem;
+        justify-content: space-between;
+        letter-spacing: .12em;
+        text-transform: uppercase;
+    }
+
+    .hero-title {
+        font-family: "Arial Black", "Helvetica Neue", Arial, sans-serif;
+        font-size: clamp(1.75rem, 3.2vw, 3rem);
+        letter-spacing: -.055em;
+        line-height: .95;
+        margin: .35rem 0 0;
+        text-transform: uppercase;
+    }
+
+    .title-accent { color: var(--title-accent); }
+
+    .section-label {
+        border-left: 6px solid var(--coral);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: .73rem;
+        font-weight: 850;
+        letter-spacing: .13em;
+        margin: .55rem 0 .35rem;
+        padding-left: .65rem;
+        text-transform: uppercase;
+    }
+
+    .stage-heading {
+        align-items: baseline;
+        display: flex;
+        gap: 1rem;
+        justify-content: space-between;
+        margin: .55rem 0 .35rem;
+    }
+
+    .stage-heading .section-label {
+        flex: 0 0 auto;
+        margin: 0;
+    }
+
+    .stage-hint {
+        color: #938d83;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: .66rem;
+        line-height: 1.2;
+        text-align: right;
+    }
+
+    .sidebar-index {
+        color: #665f54;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: .69rem;
+        font-weight: 800;
+        letter-spacing: .12em;
+        text-transform: uppercase;
+    }
+
+    div[class*="st-key-start_experiment_panel"] {
+        background: var(--paper);
+        border: 3px dashed var(--ink);
+        border-radius: 2px;
+        margin-top: .75rem;
+        padding: clamp(1.2rem, 4vw, 2.5rem);
+    }
+
+    div[class*="st-key-start_experiment_panel"]
+    div[data-testid="stHorizontalBlock"] {
+        margin: 0 auto;
+        max-width: 980px;
+    }
+
+    .story-panel {
+        background: var(--paper);
+        border: 2px solid var(--ink);
+        border-radius: 2px;
+        box-shadow: 4px 4px 0 var(--lavender);
+        align-items: center;
+        display: grid;
+        gap: .2rem .65rem;
+        grid-template-columns: minmax(14rem, .8fr) minmax(28rem, 2fr);
+        margin: .15rem 4px .2rem 0;
+        padding: .25rem .45rem;
+    }
+
+    .story-panel p {
+        font-size: .7rem;
+        line-height: 1.15;
+        margin: .05rem 0 0;
+    }
+
+    .composition-strip {
+        display: grid;
+        gap: .2rem;
+        grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+        margin: 0;
+        width: 100%;
+    }
+
+    .composition-block {
+        border: 2px solid var(--ink);
+        color: var(--ink);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: .61rem;
+        font-weight: 850;
+        min-width: 0;
+        padding: .15rem .25rem;
+        text-align: center;
+        text-transform: uppercase;
+        white-space: nowrap;
+    }
+
+    .origin-initial { --origin-color: var(--origin-initial); }
+    .origin-survivor { --origin-color: var(--origin-survivor); }
+    .origin-crossover { --origin-color: var(--origin-crossover); }
+    .origin-mutation { --origin-color: var(--origin-mutation); }
+    .origin-new { --origin-color: var(--origin-new); }
+
+    .composition-block, .origin-badge {
+        background: var(--origin-color);
+    }
+
+    .origin-legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: .35rem;
+        margin: .3rem 0 .45rem;
+    }
+
+    .origin-badge {
+        border: 2px solid var(--ink);
+        border-radius: 1px;
+        display: inline-block;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: .65rem;
+        font-weight: 850;
+        padding: .16rem .35rem;
+        text-transform: uppercase;
+        white-space: nowrap;
+    }
+
+    div[class*="st-key-landscape_stage_"] {
+        background: var(--paper);
+        border: 2px solid var(--ink);
+        box-shadow: 4px 4px 0 var(--warm-gray);
+        padding: .35rem .45rem .15rem;
+    }
+
+    div[class*="st-key-landscape_stage_"] .origin-legend {
+        border-bottom: 1px solid #9f978a;
+        margin: 0;
+        padding: .15rem 0 .4rem;
+    }
+
+    .best-path-badge {
+        align-items: center;
+        background: var(--paper);
+        border: 2px solid var(--ink);
+        display: inline-flex;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: .65rem;
+        font-weight: 850;
+        gap: .35rem;
+        padding: .16rem .35rem;
+        text-transform: uppercase;
+        white-space: nowrap;
+    }
+
+    .best-path-line {
+        background: var(--ink);
+        display: inline-block;
+        height: 3px;
+        position: relative;
+        width: 1.6rem;
+    }
+
+    .best-path-line::after {
+        background: var(--yellow);
+        border: 1px solid var(--ink);
+        content: "";
+        height: 6px;
+        position: absolute;
+        right: .15rem;
+        top: -2px;
+        width: 6px;
+    }
+
+    .population-register {
+        background: var(--paper);
+        border: 2px solid var(--ink);
+        box-shadow: 4px 4px 0 var(--warm-gray);
+        max-height: 392px;
+        overflow: auto;
+    }
+
+    .population-register.population-focus {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        max-height: none;
+        overflow: visible;
+    }
+
+    .population-register.population-all {
+        max-height: none;
+        overflow: visible;
+    }
+
+    .population-focus .population-row {
+        border-right: 1px solid #9f978a;
+    }
+
+    .population-row {
+        align-items: center;
+        border-bottom: 1px solid #9f978a;
+        border-left: 7px solid var(--origin-color);
+        display: grid;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        gap: .45rem;
+        grid-template-columns: 2.3rem minmax(9rem, 1fr) 6rem 5.4rem;
+        min-height: 2.25rem;
+        padding: .3rem .45rem;
+    }
+
+    .population-row.origin-new { border-left-style: dashed; }
+    .population-row:last-child { border-bottom: 0; }
+    .population-rank, .population-score { font-size: .72rem; font-weight: 800; }
+    .population-score { text-align: right; }
+    .population-genome { letter-spacing: .035em; overflow-wrap: anywhere; }
+
+    .gene {
+        border-bottom: 2px solid transparent;
+        display: inline-block;
+        min-width: .58em;
+        text-align: center;
+    }
+
+    .gene-match { border-bottom-color: var(--ink); font-weight: 900; }
+    .gene-origin-crossover { background: var(--origin-crossover); }
+    .gene-origin-mutation {
+        background: var(--origin-mutation);
+        border-bottom-style: dotted;
+    }
+    .gene-origin-new { background: var(--origin-new); }
+    .gene-origin-initial { background: var(--origin-initial); }
+
+    .measurement-strip {
+        background: var(--paper);
+        border: 2px solid var(--ink);
+        box-shadow: 4px 4px 0 var(--warm-gray);
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        margin: 0 4px 4px 0;
+    }
+
+    .measurement-strip.compact-measurements {
+        min-height: 58px;
+    }
+
+    .compact-measurements .measurement-item {
+        padding: .25rem .4rem;
+    }
+
+    .compact-measurements .measurement-label {
+        font-size: .56rem;
+    }
+
+    .compact-measurements .measurement-value {
+        font-size: .9rem;
+    }
+
+    .measurement-item {
+        border-bottom: 1px solid #9f978a;
+        padding: .42rem .55rem;
+    }
+
+    .measurement-item:nth-child(odd) { border-right: 1px solid #9f978a; }
+    .measurement-item:nth-child(n+3) { border-bottom: 0; }
+
+    .measurement-label {
+        display: block;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: .62rem;
+        font-weight: 850;
+        letter-spacing: .08em;
+        text-transform: uppercase;
+    }
+
+    .measurement-value {
+        display: block;
+        font-family: "Arial Black", "Helvetica Neue", Arial, sans-serif;
+        font-size: 1.05rem;
+        line-height: 1.2;
+        margin-top: .08rem;
+    }
+
+    .fitness-panel {
+        background: var(--paper);
+        border: 2px solid var(--ink);
+        box-shadow: 4px 4px 0 var(--blue);
+        height: 220px;
+        margin: 0 4px 4px 0;
+        overflow: hidden;
+        padding: .35rem .55rem .25rem;
+    }
+
+    .fitness-panel svg {
+        display: block;
+        height: 185px;
+        width: 100%;
+    }
+
+    .fitness-panel.workspace-fitness-panel {
+        height: 312px;
+        margin-top: .15rem;
+        padding: .3rem .5rem .15rem;
+    }
+
+    .workspace-fitness-panel svg {
+        height: 282px;
+    }
+
+    .chart-axis, .chart-tick {
+        fill: var(--ink);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    .chart-axis {
+        font-size: 11px;
+        font-weight: 850;
+        letter-spacing: .08em;
+        text-transform: uppercase;
+    }
+
+    .chart-tick { font-size: 10px; }
+
+    .fitness-legend {
+        display: flex;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: .64rem;
+        font-weight: 800;
+        gap: .8rem;
+        justify-content: space-between;
+        text-transform: uppercase;
+    }
+
+    .hotkey-panel {
+        align-items: center;
+        color: #625c52;
+        display: flex;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: .58rem;
+        height: 2.5rem;
+        gap: .35rem;
+        justify-content: space-between;
+        line-height: 1.25;
+        padding: 0 .1rem;
+        text-align: left;
+        text-transform: uppercase;
+    }
+
+    .hotkey-item {
+        align-items: center;
+        display: inline-flex;
+        gap: .2rem;
+        white-space: nowrap;
+    }
+
+    .hotkey-panel kbd {
+        background: var(--cream);
+        border: 1px solid var(--ink);
+        border-radius: 2px;
+        box-shadow: 1px 1px 0 var(--ink);
+        color: var(--ink);
+        font-family: inherit;
+        font-size: .55rem;
+        padding: .08rem .2rem;
+    }
+
+    div[class*="_auto_advance"] { display: none !important; }
+
+    div[class*="st-key-playback_"][class*="_reset_top_x"] {
+        display: none !important;
+    }
+
+    div[class*="st-key-compact_controls_"] {
+        gap: .25rem;
+    }
+
+    div[class*="st-key-compact_controls_"] .stButton > button {
+        min-height: 2rem;
+    }
+
+    div[class*="st-key-compact_controls_"] label p {
+        font-size: .68rem;
+    }
+
+    div[class*="st-key-playback_console_"] {
+        background: var(--paper);
+        border: 2px solid var(--ink);
+        border-radius: 2px;
+        box-shadow: 3px 3px 0 var(--warm-gray);
+        margin: .05rem 4px .05rem 0;
+        padding: .2rem .4rem .05rem;
+    }
+
+    div[class*="st-key-playback_console_"] {
+        gap: .15rem;
+    }
+
+    div[class*="st-key-playback_console_"] .stButton > button {
+        box-shadow: 2px 2px 0 var(--ink);
+        transform: none;
+    }
+
+    div[class*="st-key-playback_console_"] .stButton > button:hover,
+    div[class*="st-key-playback_console_"] .stButton > button:active {
+        box-shadow: 2px 2px 0 var(--ink);
+        transform: none;
+    }
+
+    div[class*="st-key-playback_console_"]
+    div[class*="st-key-"][class$="_play"] .stButton > button {
+        font-variant-numeric: tabular-nums;
+        min-width: 0;
+        white-space: nowrap;
+    }
+
+    div[class*="st-key-playback_console_"]
+    [data-testid="stElementContainer"]:has(.control-box-label) {
+        min-height: .7rem;
+    }
+
+    div[class*="st-key-playback_console_"]
+    [data-testid="stElementContainer"]:has(.hotkey-panel) {
+        min-height: 2.5rem;
+    }
+
+    .control-box-label {
+        align-items: baseline;
+        color: #665f54;
+        display: flex;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: .6rem;
+        font-weight: 850;
+        justify-content: space-between;
+        letter-spacing: .08em;
+        line-height: 1;
+        text-transform: uppercase;
+    }
+
+    div[class*="st-key-lower_workbench_"] {
+        gap: .25rem;
+    }
+
+    div[class*="st-key-inspector_panel_"] {
+        background: var(--paper);
+        border: 2px solid var(--ink);
+        border-radius: 2px;
+        box-shadow: 4px 4px 0 var(--lavender);
+        flex: 0 0 312px !important;
+        gap: .2rem;
+        height: 312px;
+        margin: .15rem 4px 4px 0;
+        overflow: hidden;
+        padding: .28rem .42rem .18rem;
+    }
+
+    div[class*="st-key-inspector_panel_"] .story-panel {
+        background: transparent;
+        border: 0;
+        border-radius: 0;
+        box-shadow: none;
+        margin: 0;
+        padding: 0;
+    }
+
+    div[class*="st-key-inspector_panel_"]
+    [data-testid="stElementContainer"]:has(.story-panel) {
+        min-height: 50px;
+    }
+
+    div[class*="st-key-inspector_panel_"] .measurement-strip {
+        box-shadow: none;
+        margin: 0;
+        transform: translateY(10px);
+    }
+
+    div[class*="st-key-lower_workbench_"] .story-panel {
+        display: block;
+    }
+
+    div[class*="st-key-lower_workbench_"] .story-copy {
+        align-items: baseline;
+        display: flex;
+        gap: .75rem;
+        justify-content: space-between;
+    }
+
+    div[class*="st-key-lower_workbench_"] .story-copy p {
+        flex: 1;
+        margin: 0;
+    }
+
+    div[class*="st-key-lower_workbench_"] .story-copy .sidebar-index {
+        flex: none;
+        white-space: nowrap;
+    }
+
+    div[class*="st-key-lower_workbench_"] .composition-strip {
+        margin-top: .2rem;
+    }
+
+    div[class*="st-key-lower_workbench_"] .compact-measurements {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        min-height: 46px;
+    }
+
+    div[class*="st-key-lower_workbench_"]
+    .compact-measurements .measurement-item {
+        border-bottom: 0;
+        border-right: 1px solid #9f978a;
+        padding: .16rem .35rem;
+    }
+
+    div[class*="st-key-lower_workbench_"]
+    .compact-measurements .measurement-item:last-child {
+        border-right: 0;
+    }
+
+    div[class*="st-key-lower_workbench_"] [data-testid="stSliderTickBar"] {
+        display: none;
+    }
+
+    div[class*="st-key-playback_"][class*="_generation"] [data-testid="stSlider"],
+    div[class*="st-key-playback_"][class*="_top_x"] [data-testid="stSlider"] {
+        transform: translateY(10px);
+    }
+
+    [data-testid="stSegmentedControl"] button {
+        border: 2px solid var(--ink) !important;
+        border-radius: 2px !important;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: .67rem;
+        min-height: 2rem;
+    }
+
+    [data-testid="stSegmentedControl"] button[aria-pressed="true"] {
+        background: var(--lavender) !important;
+        border-color: var(--ink) !important;
+        font-weight: 850;
+    }
+
+    div[class*="st-key-quick_start"] button,
+    div[class*="st-key-configured_run"] button {
+        background: var(--yellow) !important;
+        border-width: 3px !important;
+        box-shadow: 6px 6px 0 var(--ink) !important;
+        font-family: "Arial Black", "Helvetica Neue", Arial, sans-serif !important;
+        font-size: 1.15rem !important;
+        min-height: 4rem !important;
+    }
+
+    div[class*="st-key-quick_start"] button:hover,
+    div[class*="st-key-configured_run"] button:hover {
+        box-shadow: 2px 2px 0 var(--ink) !important;
+    }
+
+    .sequence-card {
+        background: var(--paper);
+        border: 3px solid var(--ink);
+        border-radius: 2px;
+        box-shadow: 5px 5px 0 var(--mint);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: clamp(1.1rem, 2.2vw, 1.75rem);
+        letter-spacing: .08em;
+        margin: 0 5px .45rem 0;
+        overflow-wrap: anywhere;
+        padding: .8rem 1rem;
+    }
+
+    .gene-hit {
+        background: var(--mint);
+        border-bottom: 2px solid var(--ink);
+        color: var(--ink);
+    }
+
+    .gene-miss {
+        color: #81796d;
+    }
+
+    div[data-testid="stMetric"] {
+        background: var(--paper);
+        border: 2px solid var(--ink);
+        border-radius: 2px;
+        box-shadow: 4px 4px 0 var(--warm-gray);
+        min-height: 72px;
+        padding: .45rem .7rem;
+    }
+
+    div[data-testid="stMetricLabel"] {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: .72rem;
+        font-weight: 800;
+        letter-spacing: .07em;
+        text-transform: uppercase;
+    }
+
+    div[data-testid="stMetricValue"] {
+        font-family: "Arial Black", "Helvetica Neue", Arial, sans-serif;
+        font-size: 1.35rem;
+    }
+
+    div[data-testid="stPlotlyChart"], div[data-testid="stDataFrame"] {
+        background: var(--paper);
+        border: 2px solid var(--ink);
+        border-radius: 2px;
+        box-shadow: 4px 4px 0 var(--warm-gray);
+        margin: 0 4px 4px 0;
+        padding: .25rem;
+    }
+
+    div[data-testid="stPlotlyChart"] { overflow: hidden; }
+
+    div[data-testid="stForm"] {
+        background: var(--paper);
+        border: 2px solid var(--ink);
+        border-radius: 2px;
+        box-shadow: 4px 4px 0 var(--warm-gray);
+        padding: .8rem;
+    }
+
+    .stButton > button, .stFormSubmitButton > button,
+    [data-testid="stBaseButton-primary"], [data-testid="stBaseButton-secondary"] {
+        background: var(--paper);
+        border: 2px solid var(--ink);
+        border-radius: 2px;
+        box-shadow: 3px 3px 0 var(--ink);
+        color: var(--ink);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: .76rem;
+        font-weight: 800;
+        min-height: 2.25rem;
+        text-transform: uppercase;
+    }
+
+    .stButton > button:hover, .stFormSubmitButton > button:hover {
+        background: var(--yellow);
+        border-color: var(--ink);
+        color: var(--ink);
+        transform: translate(2px, 2px);
+        box-shadow: 1px 1px 0 var(--ink);
+    }
+
+    .stButton > button:focus-visible, .stFormSubmitButton > button:focus-visible,
+    input:focus-visible, textarea:focus-visible {
+        outline: 3px solid var(--coral) !important;
+        outline-offset: 2px;
+    }
+
+    div.st-key-configure_button [data-testid="stIconMaterial"] {
+        font-size: 1.35rem;
+        line-height: 1;
+    }
+
+    div[role="radiogroup"] {
+        gap: .45rem;
+    }
+
+    div[role="radiogroup"] label {
+        background: var(--paper);
+        border: 2px solid var(--ink);
+        border-radius: 2px;
+        margin-right: 0;
+        padding: .4rem .7rem;
+    }
+
+    div[role="radiogroup"] label:has(input:checked) {
+        background: var(--lavender);
+        box-shadow: 3px 3px 0 var(--ink);
+        font-weight: 800;
+    }
+
+    [data-baseweb="input"] > div,
+    [data-baseweb="select"] > div,
+    [data-baseweb="textarea"] > div {
+        background: var(--paper) !important;
+        border: 2px solid var(--ink) !important;
+        border-radius: 2px !important;
+    }
+
+    [data-baseweb="slider"] [role="slider"] {
+        background: var(--coral) !important;
+        border: 2px solid var(--ink) !important;
+        border-radius: 1px !important;
+        box-shadow: 2px 2px 0 var(--ink);
+    }
+
+    [data-testid="stCaptionContainer"], .stCaption {
+        color: #625c52;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    div[data-testid="stPopover"] > button {
+        background: var(--mint);
+    }
+
+    div[class*="st-key-configuration_panel"] {
+        background: var(--paper);
+        border: 3px solid var(--ink) !important;
+        border-radius: 2px !important;
+        box-shadow: 4px 4px 0 var(--mint);
+        margin: .35rem 4px .5rem 0;
+        padding: .65rem;
+    }
+
+    button[data-baseweb="tab"] {
+        background: var(--paper);
+        border: 2px solid var(--ink);
+        border-radius: 2px 2px 0 0;
+        color: var(--ink);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: .72rem;
+        font-weight: 800;
+        padding: .35rem .65rem;
+        text-transform: uppercase;
+    }
+
+    button[data-baseweb="tab"][aria-selected="true"] {
+        background: var(--mint);
+    }
+
+    [data-baseweb="tab-highlight"] {
+        background: var(--ink) !important;
+        height: 3px;
+    }
+
+    hr {
+        border-color: var(--ink);
+        border-width: 2px 0 0;
+    }
+
+    @media (max-width: 700px) {
+        .block-container { padding: .6rem .55rem 1.5rem; }
+        .hero-panel { box-shadow: 4px 4px 0 var(--blue); }
+        .hero-title { letter-spacing: -.05em; }
+        .stage-heading { align-items: flex-start; }
+        .stage-hint { font-size: .58rem; }
+        div[data-testid="stMetric"] { min-height: 68px; }
+        .population-register.population-focus {
+            display: block;
+            max-height: none;
+        }
+        .story-panel { display: block; }
+        .composition-strip { margin-top: .4rem; }
+        .measurement-strip.compact-measurements { min-height: 0; }
+        div[class*="st-key-lower_workbench_"] .compact-measurements {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        div[class*="st-key-lower_workbench_"]
+        .compact-measurements .measurement-item {
+            border-bottom: 1px solid #9f978a;
+        }
+        div[class*="st-key-inspector_panel_"] {
+            flex: 1 1 auto !important;
+            height: auto;
+            overflow: visible;
+        }
+        div[class*="st-key-inspector_panel_"] .measurement-strip {
+            transform: none;
+        }
+    }
+
+    @media (max-height: 900px) and (min-width: 900px) {
+        .hero-title { margin-bottom: 0; }
+        .section-label { margin-top: .35rem; }
+        div[data-testid="stMetric"] { min-height: 64px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after {
+            scroll-behavior: auto !important;
+            transition-duration: .001ms !important;
+        }
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+
+def set_app_view(view: str) -> None:
+    st.session_state["app_view"] = view
+
+
+def toggle_configuration() -> None:
+    st.session_state["configuration_open"] = not st.session_state.get(
+        "configuration_open", False
+    )
+
+
+if st.session_state.get("app_view", "workbench") == "guide":
+    render_how_this_works(lambda: set_app_view("workbench"))
+    st.stop()
+
+
+def style_figure(figure: go.Figure, *, height: int) -> go.Figure:
+    figure.update_layout(
+        height=height,
+        paper_bgcolor=PAPER,
+        plot_bgcolor=PAPER,
+        font={
+            "color": CHARCOAL,
+            "family": "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+        },
+        margin={"l": 20, "r": 20, "t": 45, "b": 20},
+        legend={
+            "bgcolor": PAPER,
+            "bordercolor": CHARCOAL,
+            "borderwidth": 1,
+            "orientation": "h",
+            "y": 1.12,
+        },
+        xaxis={"gridcolor": WARM_GRAY, "linecolor": CHARCOAL, "mirror": True},
+        yaxis={"gridcolor": WARM_GRAY, "linecolor": CHARCOAL, "mirror": True},
+    )
+    return figure
+
+
+def evolution_chart(result: Any, generation: int, *, height: int = 330) -> go.Figure:
+    history = result.history[: generation + 1]
+    generations = [snapshot.generation for snapshot in history]
+    best = [snapshot.best_fitness for snapshot in history]
+    average = [snapshot.average_fitness for snapshot in history]
+    upper = [
+        min(snapshot.best_fitness, snapshot.average_fitness + snapshot.fitness_stdev)
+        for snapshot in history
+    ]
+    lower = [snapshot.average_fitness - snapshot.fitness_stdev for snapshot in history]
+
+    figure = go.Figure()
+    figure.add_trace(
+        go.Scatter(
+            x=generations,
+            y=upper,
+            mode="lines",
+            line={"width": 0},
+            hoverinfo="skip",
+            showlegend=False,
+        )
+    )
+    figure.add_trace(
+        go.Scatter(
+            x=generations,
+            y=lower,
+            mode="lines",
+            line={"width": 0},
+            fill="tonexty",
+            fillcolor="rgba(157, 183, 213, .28)",
+            name="population spread",
+            hoverinfo="skip",
+        )
+    )
+    figure.add_trace(
+        go.Scatter(
+            x=generations,
+            y=average,
+            mode="lines",
+            line={"color": BLUE, "width": 3},
+            name="average fitness",
+        )
+    )
+    figure.add_trace(
+        go.Scatter(
+            x=generations,
+            y=best,
+            mode="lines+markers",
+            line={"color": CORAL, "width": 3},
+            marker={"color": CORAL, "line": {"color": CHARCOAL, "width": 1}},
+            name="best fitness",
+        )
+    )
+    figure.update_layout(
+        hovermode="x unified",
+        xaxis_title="Generation",
+        yaxis_title="Fitness",
+    )
+    return style_figure(figure, height=height)
+
+
+def origin_badge(method: str) -> str:
+    label = ORIGIN_LABELS[method]
+    symbol = ORIGIN_SYMBOLS[method]
+    return (
+        f'<span class="origin-badge origin-{method}" '
+        f'title="Reproduction method: {label}">{symbol} · {label}</span>'
+    )
+
+
+def origin_legend() -> str:
+    badges = "".join(origin_badge(method) for method in ORIGIN_LABELS)
+    return f'<div class="origin-legend" aria-label="Reproduction legend">{badges}</div>'
+
+
+def landscape_legend() -> str:
+    badges = "".join(origin_badge(method) for method in ORIGIN_LABELS)
+    path = (
+        '<span class="best-path-badge">'
+        '<span class="best-path-line" aria-hidden="true"></span>Best path</span>'
+    )
+    return (
+        '<div class="origin-legend" aria-label="Fitness field legend">'
+        f"{badges}{path}</div>"
+    )
+
+
+def phrase_genes(
+    candidate: str,
+    target: str,
+    method: str,
+    changed_gene_indices: tuple[int, ...],
+) -> str:
+    changed = set(changed_gene_indices)
+    genes = []
+    for index, (actual, expected) in enumerate(zip(candidate, target)):
+        classes = ["gene"]
+        descriptions = []
+        if actual == expected:
+            classes.append("gene-match")
+            descriptions.append("matches target")
+        if index in changed:
+            classes.append(f"gene-origin-{method}")
+            descriptions.append(f"introduced by {ORIGIN_LABELS[method].lower()}")
+        visible = "&nbsp;" if actual == " " else html.escape(actual)
+        title = html.escape(", ".join(descriptions) or "unchanged gene")
+        genes.append(
+            f'<span class="{" ".join(classes)}" title="{title}">{visible}</span>'
+        )
+    return "".join(genes)
+
+
+def highlighted_phrase(
+    candidate: str,
+    target: str,
+    method: str,
+    changed_gene_indices: tuple[int, ...],
+) -> str:
+    genes = phrase_genes(candidate, target, method, changed_gene_indices)
+    return (
+        f'<div class="sequence-card origin-{method}">'
+        f"{origin_badge(method)} <span>{genes}</span></div>"
+    )
+
+
+def ranked_population(
+    snapshot: Any, limit: int
+) -> list[tuple[int, Any, float, str, tuple[int, ...]]]:
+    return [
+        (rank, genome, fitness, method, changed_indices)
+        for rank, (genome, fitness, method, changed_indices) in enumerate(
+            zip(
+                snapshot.genomes[:limit],
+                snapshot.fitness_scores[:limit],
+                snapshot.creation_methods[:limit],
+                snapshot.changed_gene_indices[:limit],
+            ),
+            start=1,
+        )
+    ]
+
+
+def phrase_population_register(
+    population: list[tuple[int, str, float, str, tuple[int, ...]]],
+    target: str,
+    *,
+    expanded: bool,
+) -> str:
+    rows = []
+    for rank, candidate, fitness, method, changed_indices in population:
+        genes = phrase_genes(candidate, target, method, changed_indices)
+        rows.append(
+            f'<div class="population-row origin-{method}">'
+            f'<span class="population-rank">#{rank}</span>'
+            f'<span class="population-genome">{genes}</span>'
+            f"{origin_badge(method)}"
+            f'<span class="population-score">{fitness:.0f}/{len(target)}</span>'
+            "</div>"
+        )
+    expanded_class = " population-all" if expanded else ""
+    return (
+        f'<div class="population-register population-focus{expanded_class}" '
+        'aria-label="Evolving population samples">'
+        f"{''.join(rows)}</div>"
+    )
+
+
+def generation_story(snapshot: Any, previous: Any | None) -> str:
+    counts = Counter(snapshot.creation_methods)
+    if snapshot.generation == 0:
+        summary = "Random starting population; these scores establish the baseline."
+    else:
+        change = snapshot.best_fitness - previous.best_fitness
+        summary = (
+            f"Best fitness improved by {change:.2f}."
+            if change > 0
+            else "Best fitness held steady while the population explored."
+        )
+
+    blocks = []
+    for method in ORIGIN_LABELS:
+        count = counts[method]
+        if count == 0:
+            continue
+        blocks.append(
+            f'<div class="composition-block origin-{method}" '
+            f'title="{ORIGIN_LABELS[method]}: {count}">'
+            f"{ORIGIN_SYMBOLS[method]} · {ORIGIN_LABELS[method]} {count}</div>"
+        )
+    return (
+        '<div class="story-panel">'
+        '<div class="story-copy">'
+        f"<p>{html.escape(summary)}</p>"
+        f'<span class="sidebar-index">Generation {snapshot.generation} / what changed</span>'
+        "</div>"
+        f'<div class="composition-strip">{"".join(blocks)}</div>'
+        "</div>"
+    )
+
+
+def measurement_strip(
+    snapshot: Any, result: Any, visible_count: int, *, compact: bool = False
+) -> str:
+    generation = f"{snapshot.generation} / {result.generations}"
+    members = f"{visible_count} / {result.config.population_size}"
+    compact_class = " compact-measurements" if compact else ""
+    return (
+        f'<div class="measurement-strip{compact_class}" data-generation="{generation}" '
+        f'data-members="{members}" aria-label="Supporting measurements">'
+        '<div class="measurement-item"><span class="measurement-label">Generation</span>'
+        f'<span class="measurement-value">{generation}</span></div>'
+        '<div class="measurement-item"><span class="measurement-label">Best fitness</span>'
+        f'<span class="measurement-value">{snapshot.best_fitness:.2f}</span></div>'
+        '<div class="measurement-item"><span class="measurement-label">Average fitness</span>'
+        f'<span class="measurement-value">{snapshot.average_fitness:.2f}</span></div>'
+        '<div class="measurement-item"><span class="measurement-label">Members shown</span>'
+        f'<span class="measurement-value">{members}</span></div>'
+        "</div>"
+    )
+
+
+def compact_fitness_chart(
+    result: Any,
+    generation: int,
+    maximum_fitness: float,
+    minimum_fitness: float = 0.0,
+    *,
+    workspace: bool = False,
+) -> str:
+    history = result.history[: generation + 1]
+    width = 760
+    height = 280
+    plot_left = 48
+    plot_right = width - 12
+    plot_top = 8
+    plot_bottom = height - 32
+    x_range = max(1, result.generations)
+    y_floor = float(minimum_fitness)
+    y_ceiling = max(y_floor + 0.01, float(maximum_fitness))
+    y_span = y_ceiling - y_floor
+
+    def point(snapshot: Any, value: float) -> tuple[float, float]:
+        x = plot_left + snapshot.generation / x_range * (plot_right - plot_left)
+        clamped = min(y_ceiling, max(y_floor, value))
+        y = plot_top + (1 - (clamped - y_floor) / y_span) * (plot_bottom - plot_top)
+        return x, y
+
+    def score_label(value: float) -> str:
+        return f"{value:.0f}" if y_span > 5 else f"{value:.2f}"
+
+    workspace_class = " workspace-fitness-panel" if workspace else ""
+
+    best_points = " ".join(
+        f"{x:.1f},{y:.1f}"
+        for snapshot in history
+        for x, y in [point(snapshot, snapshot.best_fitness)]
+    )
+    average_points = " ".join(
+        f"{x:.1f},{y:.1f}"
+        for snapshot in history
+        for x, y in [point(snapshot, snapshot.average_fitness)]
+    )
+    latest_x, latest_y = point(history[-1], history[-1].best_fitness)
+    grid_lines = "".join(
+        f'<line x1="{plot_left}" y1="{y}" x2="{plot_right}" y2="{y}" '
+        'stroke="#d6cdbd" stroke-width="1" />'
+        for y in (plot_top, (plot_top + plot_bottom) / 2, plot_bottom)
+    )
+    axes = (
+        f'<line x1="{plot_left}" y1="{plot_top}" x2="{plot_left}" '
+        f'y2="{plot_bottom}" stroke="{CHARCOAL}" stroke-width="1.5" />'
+        f'<line x1="{plot_left}" y1="{plot_bottom}" x2="{plot_right}" '
+        f'y2="{plot_bottom}" stroke="{CHARCOAL}" stroke-width="1.5" />'
+        f'<text class="chart-tick" x="{plot_left - 8}" y="{plot_top + 4}" '
+        f'text-anchor="end">{score_label(y_ceiling)}</text>'
+        f'<text class="chart-tick" x="{plot_left - 8}" y="{plot_bottom + 4}" '
+        f'text-anchor="end">{score_label(y_floor)}</text>'
+        f'<text class="chart-tick" x="{plot_left}" y="{plot_bottom + 14}" '
+        'text-anchor="middle">0</text>'
+        f'<text class="chart-tick" x="{plot_right}" y="{plot_bottom + 14}" '
+        f'text-anchor="middle">{result.generations}</text>'
+        f'<text class="chart-axis x-axis-label" x="{(plot_left + plot_right) / 2}" '
+        f'y="{height - 2}" text-anchor="middle">Generation</text>'
+        f'<text class="chart-axis y-axis-label" x="12" '
+        f'y="{(plot_top + plot_bottom) / 2}" text-anchor="middle" '
+        f'transform="rotate(-90 12 {(plot_top + plot_bottom) / 2})">Fitness</text>'
+    )
+    return (
+        f'<div class="fitness-panel{workspace_class}">'
+        '<div class="fitness-legend"><span>Fitness history</span>'
+        f'<span style="color:{CORAL}">Best '
+        f"{score_label(history[-1].best_fitness)}</span>"
+        f'<span style="color:#617b98">Average '
+        f"{score_label(history[-1].average_fitness)}</span></div>"
+        f'<svg viewBox="0 0 {width} {height}" preserveAspectRatio="xMidYMid meet" '
+        'role="img" aria-label="Best and average fitness through the visible generation">'
+        f"{grid_lines}{axes}"
+        f'<polyline points="{average_points}" fill="none" stroke="{BLUE}" '
+        'stroke-width="3" vector-effect="non-scaling-stroke" />'
+        f'<polyline points="{best_points}" fill="none" stroke="{CORAL}" '
+        'stroke-width="3" vector-effect="non-scaling-stroke" />'
+        f'<circle cx="{latest_x:.1f}" cy="{latest_y:.1f}" r="4" '
+        f'fill="{CORAL}" stroke="{CHARCOAL}" stroke-width="1.5" />'
+        "</svg></div>"
+    )
+
+
+def render_phrase_population(
+    problem: PhraseProblem,
+    visible_population: list[tuple[int, str, float, str, tuple[int, ...]]],
+    *,
+    expanded: bool,
+) -> None:
+    st.markdown(
+        '<div class="stage-heading">'
+        '<div class="section-label">Main stage / evolving population samples</div>'
+        '<div class="stage-hint">WATCH THE ROWS TOGETHER / '
+        "underline = correct character · fill + badge = how that member was made"
+        "</div></div>",
+        unsafe_allow_html=True,
+    )
+    st.markdown(
+        phrase_population_register(
+            visible_population,
+            problem.target,
+            expanded=expanded,
+        ),
+        unsafe_allow_html=True,
+    )
+
+
+@st.cache_data(show_spinner=False)
+def landscape_surface(
+    lower_bound: float, upper_bound: float, mutation_scale: float
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    problem = LandscapeProblem(lower_bound, upper_bound, mutation_scale)
+    axis = np.linspace(lower_bound, upper_bound, 72)
+    x_grid, y_grid = np.meshgrid(axis, axis)
+    z_grid = np.array(
+        [[problem.fitness((float(x), float(y))) for x in axis] for y in axis]
+    )
+    return x_grid, y_grid, z_grid
+
+
+def analysis_details(
+    problem: PhraseProblem | LandscapeProblem,
+) -> tuple[float, float, str]:
+    if isinstance(problem, PhraseProblem):
+        return (
+            0.0,
+            problem.maximum_fitness,
+            f"target {problem.target!r}",
+        )
+    _, _, z_grid = landscape_surface(
+        problem.lower_bound, problem.upper_bound, problem.mutation_scale
+    )
+    return (
+        float(np.min(z_grid)) - 0.05,
+        float(np.max(z_grid)) + 0.05,
+        "goal highest point",
+    )
+
+
+def landscape_frame_data(
+    visible_population: list[
+        tuple[int, tuple[float, float], float, str, tuple[int, ...]]
+    ],
+    path: list[Any],
+) -> list[dict[str, list[Any]]]:
+    traces: list[dict[str, list[Any]]] = []
+    for method in ORIGIN_LABELS:
+        members = [member for member in visible_population if member[3] == method]
+        traces.append(
+            {
+                "x": [point[0] for _, point, _, _, _ in members],
+                "y": [point[1] for _, point, _, _, _ in members],
+                "z": [fitness + 0.025 for _, _, fitness, _, _ in members],
+                "text": [
+                    f"rank={rank}<br>origin={ORIGIN_LABELS[method]}<br>"
+                    f"fitness={fitness:.4f}"
+                    for rank, _, fitness, _, _ in members
+                ],
+            }
+        )
+    traces.append(
+        {
+            "x": [item.best_genome[0] for item in path],
+            "y": [item.best_genome[1] for item in path],
+            "z": [item.best_fitness + 0.04 for item in path],
+            "text": [
+                f"generation={item.generation}<br>fitness={item.best_fitness:.4f}"
+                for item in path
+            ],
+        }
+    )
+    return traces
+
+
+def render_landscape(
+    result: Any,
+    problem: LandscapeProblem,
+    generation: int,
+    plot_key: str,
+    visible_population: list[
+        tuple[int, tuple[float, float], float, str, tuple[int, ...]]
+    ],
+) -> list[dict[str, list[Any]]]:
+    x_grid, y_grid, z_grid = landscape_surface(
+        problem.lower_bound, problem.upper_bound, problem.mutation_scale
+    )
+    base_population = ranked_population(result.history[0], len(visible_population))
+    base_frame_data = landscape_frame_data(base_population, result.history[:1])
+    current_frame_data = landscape_frame_data(
+        visible_population, result.history[: generation + 1]
+    )
+    z_min = float(np.min(z_grid))
+    z_max = float(np.max(z_grid))
+    figure = go.Figure(
+        go.Surface(
+            x=x_grid,
+            y=y_grid,
+            z=z_grid,
+            colorscale=[
+                [0.0, "#d6cdbd"],
+                [0.28, BLUE],
+                [0.52, MINT],
+                [0.76, YELLOW],
+                [1.0, CORAL],
+            ],
+            opacity=0.88,
+            colorbar={
+                "bgcolor": PAPER,
+                "bordercolor": CHARCOAL,
+                "borderwidth": 1,
+                "len": 0.54,
+                "outlinecolor": CHARCOAL,
+                "thickness": 15,
+                "tickfont": {"size": 10},
+                "tickformat": ".2f",
+                "title": {"text": "FITNESS", "side": "top", "font": {"size": 10}},
+                "x": 0.9,
+                "xanchor": "left",
+                "y": 0.5,
+            },
+            hovertemplate=(
+                "x=%{x:.2f}<br>y=%{y:.2f}<br>fitness=%{z:.3f}<extra></extra>"
+            ),
+        )
+    )
+    for method, trace_data in zip(ORIGIN_LABELS, base_frame_data[:-1], strict=True):
+        figure.add_trace(
+            go.Scatter3d(
+                x=trace_data["x"],
+                y=trace_data["y"],
+                z=trace_data["z"],
+                mode="markers",
+                marker={
+                    "size": 6,
+                    "color": ORIGIN_COLORS[method],
+                    "symbol": PLOTLY_ORIGIN_SYMBOLS[method],
+                    "line": {"color": CHARCOAL, "width": 1},
+                    "opacity": 0.95,
+                },
+                name=f"{ORIGIN_SYMBOLS[method]} · {ORIGIN_LABELS[method]}",
+                text=trace_data["text"],
+                hovertemplate=("x=%{x:.3f}<br>y=%{y:.3f}<br>%{text}<extra></extra>"),
+                showlegend=False,
+            )
+        )
+
+    path_trace_data = base_frame_data[-1]
+    figure.add_trace(
+        go.Scatter3d(
+            x=path_trace_data["x"],
+            y=path_trace_data["y"],
+            z=path_trace_data["z"],
+            mode="lines+markers",
+            line={"color": CHARCOAL, "width": 6},
+            marker={
+                "color": YELLOW,
+                "size": 4,
+                "line": {"color": CHARCOAL, "width": 1},
+            },
+            name="best path",
+            text=path_trace_data["text"],
+            hovertemplate="%{text}<extra></extra>",
+            showlegend=False,
+        )
+    )
+    figure.update_layout(
+        height=410,
+        paper_bgcolor=PAPER,
+        font={
+            "color": CHARCOAL,
+            "family": "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+        },
+        margin={"l": 0, "r": 8, "t": 0, "b": 0},
+        showlegend=False,
+        uirevision=plot_key,
+        scene={
+            "bgcolor": PAPER,
+            "domain": {"x": [0.01, 0.84], "y": [0.02, 0.98]},
+            "xaxis": {
+                "title": "x gene",
+                "gridcolor": WARM_GRAY,
+                "range": [problem.lower_bound, problem.upper_bound],
+            },
+            "yaxis": {
+                "title": "y gene",
+                "gridcolor": WARM_GRAY,
+                "range": [problem.lower_bound, problem.upper_bound],
+            },
+            "zaxis": {
+                "title": "fitness",
+                "gridcolor": WARM_GRAY,
+                "range": [z_min, z_max + 0.08],
+            },
+            "aspectmode": "manual",
+            "aspectratio": {"x": 1.35, "y": 1.35, "z": 0.66},
+            "camera": {"eye": {"x": 1.4, "y": -1.55, "z": 1.0}},
+            "uirevision": plot_key,
+        },
+    )
+
+    st.markdown(
+        '<div class="stage-heading">'
+        '<div class="section-label">Main stage / population on the fitness field</div>'
+        '<div class="stage-hint">SURFACE COLOR / fitness height · '
+        "POINT COLOR + SHAPE / reproduction method · BLACK TRAIL / best performer"
+        "</div></div>",
+        unsafe_allow_html=True,
+    )
+    with st.container(key=f"landscape_stage_{plot_key}"):
+        st.markdown(landscape_legend(), unsafe_allow_html=True)
+        st.plotly_chart(
+            figure,
+            width="stretch",
+            key=f"{plot_key}_fitness_field",
+            config={
+                "displayModeBar": False,
+                "responsive": True,
+                "scrollZoom": False,
+            },
+        )
+    return current_frame_data
+
+
+def set_playback_position(
+    generation_key: str,
+    playing_key: str,
+    generation: int,
+) -> None:
+    st.session_state[generation_key] = generation
+    st.session_state[playing_key] = False
+
+
+def restart_playback(generation_key: str, playing_key: str) -> None:
+    st.session_state[generation_key] = 0
+    st.session_state[playing_key] = True
+
+
+def step_playback(
+    generation_key: str,
+    playing_key: str,
+    delta: int,
+    maximum: int,
+) -> None:
+    current = int(st.session_state.get(generation_key, 0))
+    set_playback_position(
+        generation_key,
+        playing_key,
+        min(maximum, max(0, current + delta)),
+    )
+
+
+def toggle_playback(
+    generation_key: str,
+    playing_key: str,
+    maximum: int,
+) -> None:
+    is_playing = bool(st.session_state.get(playing_key, False))
+    if is_playing:
+        st.session_state[playing_key] = False
+        return
+    if int(st.session_state.get(generation_key, 0)) >= maximum:
+        st.session_state[generation_key] = 0
+    st.session_state[playing_key] = True
+
+
+def advance_playback(
+    generation_key: str,
+    playing_key: str,
+    maximum: int,
+) -> None:
+    if not st.session_state.get(playing_key, False):
+        return
+    generation = min(
+        maximum,
+        int(st.session_state.get(generation_key, 0)) + 1,
+    )
+    st.session_state[generation_key] = generation
+    if generation >= maximum:
+        st.session_state[playing_key] = False
+
+
+def reset_top_performers(top_x_key: str, default_top_x: int) -> None:
+    st.session_state[top_x_key] = default_top_x
+
+
+def install_control_shortcuts(top_x_key: str, reset_top_x_key: str) -> None:
+    st.html(
+        r"""
+        <script>
+        (() => {
+            const host = window;
+            const doc = document;
+            if (host.__gaKeyboardHandler) {
+                doc.removeEventListener("keydown", host.__gaKeyboardHandler);
+            }
+            const buttonWith = (text) => Array.from(doc.querySelectorAll("button"))
+                .find((button) => button.textContent.replace(/\s+/g, " ").trim().includes(text));
+            const handler = (event) => {
+                const target = event.target;
+                const isEditing = target && Boolean(target.closest(
+                    "input, textarea, select, button, [role='slider'], " +
+                    "[role='radio'], [role='checkbox'], [contenteditable='true']"
+                ));
+                if (isEditing || event.ctrlKey || event.metaKey || event.altKey || event.repeat) {
+                    return;
+                }
+                let button = null;
+                if (event.key === "Enter") {
+                    button = buttonWith("Start");
+                } else if (event.code === "Space") {
+                    button = buttonWith("Pause") || buttonWith("Play");
+                } else {
+                    const paused = Boolean(buttonWith("Play"));
+                    if (paused && (event.key === "ArrowLeft" || event.key.toLowerCase() === "a")) {
+                        button = buttonWith("− Step");
+                    } else if (paused && (event.key === "ArrowRight" || event.key.toLowerCase() === "d")) {
+                        button = buttonWith("+ Step");
+                    }
+                }
+                if (button && !button.disabled) {
+                    event.preventDefault();
+                    button.click();
+                }
+            };
+            host.__gaKeyboardHandler = handler;
+            doc.addEventListener("keydown", handler);
+
+            if (host.__gaTopXDoubleClickHandler) {
+                doc.removeEventListener("dblclick", host.__gaTopXDoubleClickHandler);
+            }
+            const resetTopX = (event) => {
+                const target = event.target;
+                if (!target || !target.closest("__TOP_X_SLIDER_SELECTOR__")) return;
+                const resetButton = doc.querySelector("__RESET_TOP_X_SELECTOR__");
+                if (resetButton && !resetButton.disabled) resetButton.click();
+            };
+            host.__gaTopXDoubleClickHandler = resetTopX;
+            doc.addEventListener("dblclick", resetTopX);
+        })();
+        </script>
+        """
+        .replace(
+            "__TOP_X_SLIDER_SELECTOR__",
+            f".st-key-{top_x_key} [data-testid='stSlider']",
+        )
+        .replace(
+            "__RESET_TOP_X_SELECTOR__",
+            f".st-key-{reset_top_x_key} button",
+        ),
+        unsafe_allow_javascript=True,
+    )
+
+
+def render_landscape_frame_data(
+    plot_key: str, frame_data: list[dict[str, list[Any]]]
+) -> None:
+    payload = html.escape(json.dumps(frame_data, separators=(",", ":")))
+    st.markdown(
+        f'<div id="{plot_key}_landscape_frame_data" hidden>{payload}</div>',
+        unsafe_allow_html=True,
+    )
+
+
+def sync_landscape_frame(plot_key: str, generation: int) -> None:
+    selector = f".st-key-{plot_key}_fitness_field .js-plotly-plot"
+    st.html(
+        f"""
+        <script>
+        (() => {{
+            let attempts = 0;
+            const applyFrame = () => {{
+                const chart = document.querySelector({json.dumps(selector)});
+                const source = document.getElementById("{plot_key}_landscape_frame_data");
+                if ((!chart || !source || !window.Plotly) && attempts++ < 40) {{
+                    window.setTimeout(applyFrame, 25);
+                    return;
+                }}
+                if (!chart || !source || !window.Plotly) return;
+                const traces = JSON.parse(source.textContent);
+                window.Plotly.restyle(chart, {{
+                    x: traces.map((trace) => trace.x),
+                    y: traces.map((trace) => trace.y),
+                    z: traces.map((trace) => trace.z),
+                    text: traces.map((trace) => trace.text),
+                }}, [1, 2, 3, 4, 5, 6]).then(() => {{
+                    chart.dataset.generation = "{generation}";
+                }});
+            }};
+            window.requestAnimationFrame(applyFrame);
+        }})();
+        </script>
+        """,
+        unsafe_allow_javascript=True,
+    )
+
+
+def schedule_animation_frame(delay_seconds: float, generation: int) -> None:
+    delay_ms = int(delay_seconds * 1000)
+    st.html(
+        f"""
+        <script>
+        (() => {{
+            const scheduledGeneration = {generation};
+            if (window.__gaAnimationTimer) window.clearTimeout(window.__gaAnimationTimer);
+            window.__gaAnimationTimer = window.setTimeout(() => {{
+                const button = Array.from(document.querySelectorAll("button"))
+                    .find((item) => item.textContent.includes("Advance animation frame"));
+                if (button && !button.disabled && scheduledGeneration >= 0) button.click();
+            }}, {delay_ms});
+        }})();
+        </script>
+        """,
+        unsafe_allow_javascript=True,
+    )
+
+
+@st.fragment
+def render_experiment(
+    result_key: str,
+    problem: PhraseProblem | LandscapeProblem,
+    result: Any,
+    run_serial: int,
+) -> None:
+    prefix = f"playback_{run_serial}"
+    generation_key = f"{prefix}_generation"
+    playing_key = f"{prefix}_playing"
+    speed_key = f"{prefix}_speed"
+    population_scope_key = f"{prefix}_population_scope"
+    top_x_key = f"{prefix}_top_x"
+    reset_top_x_key = f"{prefix}_reset_top_x"
+
+    st.session_state.setdefault(generation_key, 0)
+    st.session_state.setdefault(playing_key, False)
+    if st.session_state.get(speed_key) not in PLAYBACK_SPEEDS:
+        # Reset speed values left behind by the earlier Fast/Normal/Slow control.
+        st.session_state[speed_key] = 1.0
+
+    generation = int(st.session_state[generation_key])
+    if generation >= result.generations and st.session_state[playing_key]:
+        st.session_state[playing_key] = False
+
+    population_scope = st.session_state.get(population_scope_key, "Top performers")
+    visible_count = (
+        int(st.session_state.get(top_x_key, min(12, result.config.population_size)))
+        if population_scope == "Top performers"
+        else result.config.population_size
+    )
+    snapshot = result.history[generation]
+
+    previous_snapshot = result.history[generation - 1] if generation > 0 else None
+    minimum_fitness, maximum_fitness, _ = analysis_details(problem)
+    with st.container(key=f"lower_workbench_{prefix}"):
+        inspector, chart = st.columns((1, 1), gap="medium", vertical_alignment="top")
+        with inspector, st.container(key=f"inspector_panel_{prefix}"):
+            st.markdown(
+                generation_story(snapshot, previous_snapshot),
+                unsafe_allow_html=True,
+            )
+            with st.container(key=f"compact_controls_{prefix}"):
+                with st.container(key=f"playback_console_{prefix}"):
+                    st.markdown(
+                        '<div class="control-box-label"><span>Timeline</span>'
+                        f"<span>Generation {generation} / "
+                        f"{result.generations}</span></div>",
+                        unsafe_allow_html=True,
+                    )
+
+                    if result.generations == 0:
+                        generation = 0
+                        st.caption("TARGET FOUND IN THE INITIAL POPULATION")
+                    else:
+                        generation = st.slider(
+                            "Timeline",
+                            min_value=0,
+                            max_value=result.generations,
+                            key=generation_key,
+                            help="Drag to inspect any recorded generation.",
+                            label_visibility="collapsed",
+                        )
+
+                    transport = st.columns((1, 1, 1.35, 1, 1), gap="small")
+                    transport[0].button(
+                        "Start",
+                        key=f"{prefix}_start",
+                        disabled=generation == 0,
+                        width="stretch",
+                        on_click=restart_playback,
+                        args=(generation_key, playing_key),
+                    )
+                    transport[1].button(
+                        "− Step",
+                        key=f"{prefix}_previous",
+                        disabled=generation == 0,
+                        width="stretch",
+                        on_click=step_playback,
+                        args=(generation_key, playing_key, -1, result.generations),
+                    )
+                    play_label = (
+                        "Ⅱ Pause" if st.session_state[playing_key] else "▶ Play"
+                    )
+                    transport[2].button(
+                        play_label,
+                        key=f"{prefix}_play",
+                        type="primary",
+                        disabled=result.generations == 0,
+                        width="stretch",
+                        on_click=toggle_playback,
+                        args=(generation_key, playing_key, result.generations),
+                    )
+                    transport[3].button(
+                        "+ Step",
+                        key=f"{prefix}_next",
+                        disabled=generation == result.generations,
+                        width="stretch",
+                        on_click=step_playback,
+                        args=(generation_key, playing_key, 1, result.generations),
+                    )
+                    transport[4].button(
+                        "End",
+                        key=f"{prefix}_end",
+                        disabled=generation == result.generations,
+                        width="stretch",
+                        on_click=set_playback_position,
+                        args=(generation_key, playing_key, result.generations),
+                    )
+
+                    speed_column, hotkey_column = st.columns(
+                        (0.78, 2.22), gap="small", vertical_alignment="center"
+                    )
+                    with speed_column:
+                        st.selectbox(
+                            "Playback speed",
+                            PLAYBACK_SPEEDS,
+                            key=speed_key,
+                            format_func=playback_speed_label,
+                            label_visibility="collapsed",
+                            help="Multiplier relative to Normal playback.",
+                        )
+                    with hotkey_column:
+                        st.markdown(
+                            '<div class="hotkey-panel">'
+                            '<span class="hotkey-item"><kbd>Return</kbd> Start</span>'
+                            '<span class="hotkey-item"><kbd>Space</kbd> Play/Pause</span>'
+                            '<span class="hotkey-item"><kbd>← / A</kbd> − Step</span>'
+                            '<span class="hotkey-item"><kbd>→ / D</kbd> + Step</span>'
+                            "</div>",
+                            unsafe_allow_html=True,
+                        )
+
+                population_column, top_column = st.columns(
+                    (1.45, 1), gap="small", vertical_alignment="center"
+                )
+                with population_column:
+                    population_scope = st.segmented_control(
+                        "Population",
+                        ("All members", "Top performers"),
+                        default="Top performers",
+                        required=True,
+                        key=population_scope_key,
+                        label_visibility="collapsed",
+                        width="stretch",
+                )
+                with top_column:
+                    default_top_x = min(12, result.config.population_size)
+                    top_x = st.slider(
+                        "Top X performers",
+                        min_value=1,
+                        max_value=result.config.population_size,
+                        value=default_top_x,
+                        key=top_x_key,
+                        label_visibility="collapsed",
+                        help=(
+                            "Choose how many of the top performers to show. "
+                            f"Double-click to reset to {default_top_x}."
+                        ),
+                        disabled=population_scope == "All members",
+                    )
+                    visible_count = (
+                        result.config.population_size
+                        if population_scope == "All members"
+                        else int(top_x)
+                    )
+
+                st.button(
+                    "Reset top performers",
+                    key=reset_top_x_key,
+                    on_click=reset_top_performers,
+                    args=(top_x_key, default_top_x),
+                )
+
+                install_control_shortcuts(top_x_key, reset_top_x_key)
+
+            st.markdown(
+                measurement_strip(snapshot, result, visible_count, compact=True),
+                unsafe_allow_html=True,
+            )
+        with chart:
+            st.markdown(
+                compact_fitness_chart(
+                    result,
+                    generation,
+                    maximum_fitness=maximum_fitness,
+                    minimum_fitness=minimum_fitness,
+                    workspace=True,
+                ),
+                unsafe_allow_html=True,
+            )
+
+    visible_population = ranked_population(snapshot, visible_count)
+    landscape_data: list[dict[str, list[Any]]] | None = None
+    if result_key == "Phrase":
+        render_phrase_population(
+            problem,
+            visible_population,
+            expanded=population_scope == "All members",
+        )
+    else:
+        landscape_data = render_landscape(
+            result, problem, generation, prefix, visible_population
+        )
+
+    if landscape_data is not None:
+        render_landscape_frame_data(prefix, landscape_data)
+        sync_landscape_frame(prefix, generation)
+
+    if st.session_state[playing_key]:
+        st.button(
+            "Advance animation frame",
+            key=f"{prefix}_auto_advance",
+            on_click=advance_playback,
+            args=(generation_key, playing_key, result.generations),
+        )
+        delay = NORMAL_PLAYBACK_DELAY_SECONDS / float(st.session_state[speed_key])
+        schedule_animation_frame(
+            delay,
+            generation,
+        )
+
+
+def save_experiment(
+    result_key: str,
+    problem: PhraseProblem | LandscapeProblem,
+    config: EvolutionConfig,
+    *,
+    autoplay: bool,
+) -> None:
+    with st.spinner("Evolving the population…"):
+        result = GeneticAlgorithm(problem, config).run()
+    run_serial = int(st.session_state.get("run_serial", 0)) + 1
+    prefix = f"playback_{run_serial}"
+    st.session_state["run_serial"] = run_serial
+    st.session_state["experiment"] = (result_key, problem, result, run_serial)
+    st.session_state["configuration_open"] = False
+    st.session_state[f"{prefix}_generation"] = 0
+    st.session_state[f"{prefix}_playing"] = autoplay
+    st.session_state[f"{prefix}_speed"] = 1.0
+
+
+def run_default_experiment(demo: str = "Phrase") -> None:
+    if demo == "3D landscape":
+        problem: PhraseProblem | LandscapeProblem = LandscapeProblem()
+        result_key = "3D landscape"
+        target_fitness = None
+    else:
+        problem = PhraseProblem()
+        result_key = "Phrase"
+        target_fitness = problem.maximum_fitness
+
+    config = EvolutionConfig(
+        population_size=120,
+        max_generations=200,
+        stagnation_limit=80,
+        target_fitness=target_fitness,
+        seed=112,
+    )
+    save_experiment(result_key, problem, config, autoplay=True)
+
+
+def configure_run(demo: str) -> None:
+    st.caption(
+        "CONTROL SHEET / Basic settings are on the first row; the generation mix is on the second."
+    )
+    basic_columns = st.columns((2, 1, 1, 1, 1), gap="medium")
+    with basic_columns[0]:
+        if demo == "Phrase":
+            target = st.text_input(
+                "Target phrase",
+                "Genetic Algorithm",
+                max_chars=40,
+                key="configured_target",
+                persist_state="page",
+            )
+            mutation_scale = 0.55
+        else:
+            target = ""
+            mutation_scale = st.number_input(
+                "Mutation step",
+                min_value=0.1,
+                max_value=1.5,
+                value=0.55,
+                step=0.05,
+                key="configured_mutation_scale",
+                persist_state="page",
+            )
+    with basic_columns[1]:
+        population_size = st.number_input(
+            "Population",
+            min_value=20,
+            max_value=500,
+            value=120,
+            step=10,
+            key="configured_population_size",
+            persist_state="page",
+        )
+    with basic_columns[2]:
+        max_generations = st.number_input(
+            "Maximum generations",
+            min_value=10,
+            max_value=500,
+            value=200,
+            step=10,
+            key="configured_max_generations",
+            persist_state="page",
+        )
+    with basic_columns[3]:
+        stagnation_limit = st.number_input(
+            "No-improvement limit",
+            min_value=5,
+            max_value=200,
+            value=80,
+            step=5,
+            key="configured_stagnation_limit",
+            persist_state="page",
+        )
+    with basic_columns[4]:
+        seed = st.number_input(
+            "Random seed",
+            min_value=0,
+            value=112,
+            step=1,
+            key="configured_seed",
+            persist_state="page",
+        )
+
+    st.markdown(
+        '<div class="section-label">Next generation mix</div>',
+        unsafe_allow_html=True,
+    )
+    mix_columns = st.columns(4, gap="medium")
+    with mix_columns[0]:
+        survive = st.slider(
+            "Survive",
+            5,
+            90,
+            40,
+            5,
+            key="configured_survive",
+            persist_state="page",
+        )
+    with mix_columns[1]:
+        crossover = st.slider(
+            "Crossover",
+            0,
+            90,
+            10,
+            5,
+            key="configured_crossover",
+            persist_state="page",
+        )
+    with mix_columns[2]:
+        mutation = st.slider(
+            "Mutation",
+            0,
+            90,
+            40,
+            5,
+            key="configured_mutation",
+            persist_state="page",
+        )
+    with mix_columns[3]:
+        random_new = st.slider(
+            "Random newcomers",
+            0,
+            90,
+            10,
+            5,
+            key="configured_random_new",
+            persist_state="page",
+        )
+
+    percentage_total = survive + crossover + mutation + random_new
+    submit_column, status_column, autoplay_column = st.columns(
+        (1.4, 2.4, 1.2), vertical_alignment="center"
+    )
+    with autoplay_column:
+        autoplay = st.toggle(
+            "Play automatically",
+            value=True,
+            key="configured_autoplay",
+            persist_state="page",
+            help="Begin the visual story at generation zero after the run completes.",
+        )
+    with submit_column:
+        submitted = st.button(
+            "Run Genetic Algorithm",
+            type="primary",
+            width="stretch",
+            disabled=percentage_total != 100,
+            key="configured_run",
+        )
+    with status_column:
+        if percentage_total == 100:
+            st.caption("MIX TOTAL / 100% · ready to evolve")
+        else:
+            st.error(f"Mix total is {percentage_total}%; it must be 100%.")
+
+    if not submitted:
+        return
+
+    try:
+        if demo == "Phrase":
+            problem = PhraseProblem(target=target)
+            target_fitness = problem.maximum_fitness
+            result_key = "Phrase"
+        else:
+            problem = LandscapeProblem(mutation_scale=float(mutation_scale))
+            target_fitness = None
+            result_key = "3D landscape"
+
+        config = EvolutionConfig(
+            population_size=int(population_size),
+            survive_percent=survive,
+            crossover_percent=crossover,
+            mutation_percent=mutation,
+            random_percent=random_new,
+            max_generations=int(max_generations),
+            stagnation_limit=int(stagnation_limit),
+            target_fitness=target_fitness,
+            seed=int(seed),
+        )
+        save_experiment(
+            result_key,
+            problem,
+            config,
+            autoplay=autoplay,
+        )
+        st.rerun()
+    except ValueError as error:
+        st.error(str(error))
+
+
+selected_demo = st.session_state.get("demo_mode", "Phrase")
+hero_title = (
+    'Watch a Population Evolve to Reach the <span class="title-accent">Peak</span>'
+    if selected_demo == "3D landscape"
+    else 'Watch a Population Evolve to Spell <span class="title-accent">Genetic Algorithm</span>'
+)
+
+st.markdown(
+    f"""
+    <div class="hero-panel">
+        <div class="hero-meta">
+            <span>Genetic Algorithm Blueprint / Lab Sheet 001</span>
+        </div>
+        <h1 class="hero-title">{hero_title}</h1>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
+mode_column, settings_column, help_column = st.columns(
+    (4.8, 1.2, 1.2), gap="medium", vertical_alignment="bottom"
+)
+with mode_column:
+    st.markdown(
+        '<div class="section-label">Mode selector</div>', unsafe_allow_html=True
+    )
+    demo = st.radio(
+        "Problem",
+        ("Phrase", "3D landscape"),
+        horizontal=True,
+        label_visibility="collapsed",
+        key="demo_mode",
+    )
+
+with settings_column:
+    configuration_open = st.session_state.get("configuration_open", False)
+    st.button(
+        "Configure run",
+        type="primary",
+        icon=(
+            ":material/keyboard_arrow_up:"
+            if configuration_open
+            else ":material/keyboard_arrow_down:"
+        ),
+        icon_position="right",
+        width="stretch",
+        key="configure_button",
+        on_click=toggle_configuration,
+    )
+
+with help_column:
+    st.button(
+        "How this works →",
+        width="stretch",
+        on_click=set_app_view,
+        args=("guide",),
+    )
+
+active_experiment = st.session_state.get("experiment")
+if active_experiment is not None and active_experiment[0] != demo:
+    run_default_experiment(demo)
+    st.rerun()
+
+if st.session_state.get("configuration_open", False):
+    with st.container(border=True, key="configuration_panel"):
+        st.markdown(
+            '<div class="sidebar-index">Configure run / control sheet</div>',
+            unsafe_allow_html=True,
+        )
+        configure_run(demo)
+experiment = st.session_state.get("experiment")
+if experiment is None:
+    with st.container(key="start_experiment_panel"):
+        quick_left, quick_center, quick_right = st.columns((1, 1.6, 1))
+        with quick_center:
+            if st.button(
+                "Run Genetic Algorithm",
+                type="primary",
+                width="stretch",
+                key="quick_start",
+            ):
+                run_default_experiment(demo)
+                st.rerun()
+else:
+    result_key, problem, result, run_serial = experiment
+    render_experiment(result_key, problem, result, run_serial)
