@@ -311,9 +311,28 @@ def test_switching_from_phrase_starts_a_stable_landscape_run() -> None:
     field_plot = app.get("plotly_chart")[0]
     field_plot_id = field_plot.proto.id
     field_spec = json.loads(field_plot.proto.spec)
-    assert len(field_spec["data"]) == 7
-    assert field_spec["layout"]["height"] == 410
+    assert len(field_spec["data"]) == 14
+    assert field_spec["layout"]["height"] == 470
     assert field_spec["layout"]["uirevision"] == "playback_2"
+    assert field_spec["data"][0]["scene"] == "scene"
+    assert field_spec["data"][7]["scene"] == "scene2"
+    assert field_spec["data"][0]["coloraxis"] == "coloraxis"
+    assert field_spec["data"][7]["coloraxis"] == "coloraxis"
+    assert "colorbar" in field_spec["layout"]["coloraxis"]
+    assert field_spec["layout"]["coloraxis"]["colorbar"]["y"] == 0.52
+    assert "colorbar" not in field_spec["data"][0]
+    assert "colorbar" not in field_spec["data"][7]
+    assert field_spec["layout"]["scene"]["domain"]["y"] == [0.03, 0.96]
+    assert field_spec["layout"]["scene2"]["domain"]["y"] == [0.03, 0.96]
+    assert field_spec["layout"]["scene"]["camera"]["center"]["z"] == -0.22
+    assert field_spec["layout"]["scene2"]["camera"]["center"]["z"] == -0.22
+    assert field_spec["layout"]["scene"]["xaxis"]["range"] == [-5.0, 5.0]
+    detail_x_range = field_spec["layout"]["scene2"]["xaxis"]["range"]
+    assert abs((detail_x_range[1] - detail_x_range[0]) - 2.2) < 1e-9
+    assert [item["text"] for item in field_spec["layout"]["annotations"]] == [
+        "GLOBAL LANDSCAPE",
+        "TOP PERFORMERS · 4.5× ZOOM",
+    ]
     assert any(
         "Fitness field legend" in block.value and "Best path" in block.value
         for block in app.markdown
@@ -327,7 +346,13 @@ def test_switching_from_phrase_starts_a_stable_landscape_run() -> None:
     assert measurement_attribute(app, "generation").startswith("1 /")
     updated_field_plot = app.get("plotly_chart")[0]
     assert updated_field_plot.proto.id == field_plot_id
-    assert len(json.loads(updated_field_plot.proto.spec)["data"]) == 7
+    assert len(json.loads(updated_field_plot.proto.spec)["data"]) == 14
+    sync_script = next(
+        element.proto.body
+        for element in app.get("html")
+        if "landscape_frame_data" in element.proto.body
+    )
+    assert "[1,2,3,4,5,6,8,9,10,11,12,13]" in sync_script
 
 
 def test_how_this_works_page_and_back_button_render() -> None:

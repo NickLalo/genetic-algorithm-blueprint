@@ -9,6 +9,7 @@ from typing import Any
 
 import numpy as np
 import plotly.graph_objects as go
+from plotly.subplots import make_subplots
 import streamlit as st
 
 from ga_blueprint import (
@@ -61,6 +62,14 @@ PLOTLY_ORIGIN_SYMBOLS = {
 PLAYBACK_SPEEDS = tuple(step / 4 for step in range(1, 13))
 # Preserve the cadence previously reached at 1.75× as the new 1× Normal.
 NORMAL_PLAYBACK_DELAY_SECONDS = 0.48 / 1.75
+LANDSCAPE_COLORSCALE = [
+    [0.0, "#d6cdbd"],
+    [0.28, BLUE],
+    [0.52, MINT],
+    [0.76, YELLOW],
+    [1.0, CORAL],
+]
+LANDSCAPE_DYNAMIC_TRACE_INDICES = (1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13)
 
 
 def playback_speed_label(multiplier: float) -> str:
@@ -1301,11 +1310,36 @@ def render_phrase_population(
 def landscape_surface(
     lower_bound: float, upper_bound: float, mutation_scale: float
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    problem = LandscapeProblem(lower_bound, upper_bound, mutation_scale)
-    axis = np.linspace(lower_bound, upper_bound, 72)
-    x_grid, y_grid = np.meshgrid(axis, axis)
+    return landscape_surface_region(
+        lower_bound,
+        upper_bound,
+        lower_bound,
+        upper_bound,
+        mutation_scale,
+    )
+
+
+@st.cache_data(show_spinner=False)
+def landscape_surface_region(
+    x_lower: float,
+    x_upper: float,
+    y_lower: float,
+    y_upper: float,
+    mutation_scale: float,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    problem = LandscapeProblem(
+        min(x_lower, y_lower),
+        max(x_upper, y_upper),
+        mutation_scale,
+    )
+    x_axis = np.linspace(x_lower, x_upper, 72)
+    y_axis = np.linspace(y_lower, y_upper, 72)
+    x_grid, y_grid = np.meshgrid(x_axis, y_axis)
     z_grid = np.array(
-        [[problem.fitness((float(x), float(y))) for x in axis] for y in axis]
+        [
+            [problem.fitness((float(x), float(y))) for x in x_axis]
+            for y in y_axis
+        ]
     )
     return x_grid, y_grid, z_grid
 
@@ -1364,58 +1398,78 @@ def landscape_frame_data(
     return traces
 
 
-def render_landscape(
-    result: Any,
+def centered_landscape_range(
+    center: float,
+    lower_bound: float,
+    upper_bound: float,
+    span: float,
+) -> tuple[float, float]:
+    lower = center - span / 2
+    upper = center + span / 2
+    if lower < lower_bound:
+        upper += lower_bound - lower
+        lower = lower_bound
+    if upper > upper_bound:
+        lower -= upper - upper_bound
+        upper = upper_bound
+    return max(lower_bound, lower), min(upper_bound, upper)
+
+
+def landscape_detail_ranges(
     problem: LandscapeProblem,
-    generation: int,
-    plot_key: str,
-    visible_population: list[
+    top_population: list[
         tuple[int, tuple[float, float], float, str, tuple[int, ...]]
     ],
-) -> list[dict[str, list[Any]]]:
-    x_grid, y_grid, z_grid = landscape_surface(
-        problem.lower_bound, problem.upper_bound, problem.mutation_scale
+) -> tuple[tuple[float, float], tuple[float, float]]:
+    full_span = problem.upper_bound - problem.lower_bound
+    detail_span = min(
+        full_span,
+        max(4 * problem.mutation_scale, 0.22 * full_span),
     )
-    base_population = ranked_population(result.history[0], len(visible_population))
-    base_frame_data = landscape_frame_data(base_population, result.history[:1])
-    current_frame_data = landscape_frame_data(
-        visible_population, result.history[: generation + 1]
+    leader_x, leader_y = top_population[0][1]
+    return (
+        centered_landscape_range(
+            leader_x,
+            problem.lower_bound,
+            problem.upper_bound,
+            detail_span,
+        ),
+        centered_landscape_range(
+            leader_y,
+            problem.lower_bound,
+            problem.upper_bound,
+            detail_span,
+        ),
     )
-    z_min = float(np.min(z_grid))
-    z_max = float(np.max(z_grid))
-    figure = go.Figure(
+
+
+def add_landscape_panel(
+    figure: go.Figure,
+    *,
+    column: int,
+    panel_label: str,
+    x_grid: np.ndarray,
+    y_grid: np.ndarray,
+    z_grid: np.ndarray,
+    frame_data: list[dict[str, list[Any]]],
+    marker_size: int,
+) -> None:
+    figure.add_trace(
         go.Surface(
             x=x_grid,
             y=y_grid,
             z=z_grid,
-            colorscale=[
-                [0.0, "#d6cdbd"],
-                [0.28, BLUE],
-                [0.52, MINT],
-                [0.76, YELLOW],
-                [1.0, CORAL],
-            ],
+            coloraxis="coloraxis",
             opacity=0.88,
-            colorbar={
-                "bgcolor": PAPER,
-                "bordercolor": CHARCOAL,
-                "borderwidth": 1,
-                "len": 0.54,
-                "outlinecolor": CHARCOAL,
-                "thickness": 15,
-                "tickfont": {"size": 10},
-                "tickformat": ".2f",
-                "title": {"text": "FITNESS", "side": "top", "font": {"size": 10}},
-                "x": 0.9,
-                "xanchor": "left",
-                "y": 0.5,
-            },
             hovertemplate=(
-                "x=%{x:.2f}<br>y=%{y:.2f}<br>fitness=%{z:.3f}<extra></extra>"
+                f"<b>{panel_label}</b><br>x=%{{x:.3f}}<br>y=%{{y:.3f}}<br>"
+                "fitness=%{z:.4f}<extra></extra>"
             ),
-        )
+        ),
+        row=1,
+        col=column,
     )
-    for method, trace_data in zip(ORIGIN_LABELS, base_frame_data[:-1], strict=True):
+    for method, trace_data in zip(ORIGIN_LABELS, frame_data[:-1], strict=True):
         figure.add_trace(
             go.Scatter3d(
                 x=trace_data["x"],
@@ -1423,7 +1477,7 @@ def render_landscape(
                 z=trace_data["z"],
                 mode="markers",
                 marker={
-                    "size": 6,
+                    "size": marker_size,
                     "color": ORIGIN_COLORS[method],
                     "symbol": PLOTLY_ORIGIN_SYMBOLS[method],
                     "line": {"color": CHARCOAL, "width": 1},
@@ -1431,12 +1485,16 @@ def render_landscape(
                 },
                 name=f"{ORIGIN_SYMBOLS[method]} · {ORIGIN_LABELS[method]}",
                 text=trace_data["text"],
-                hovertemplate=("x=%{x:.3f}<br>y=%{y:.3f}<br>%{text}<extra></extra>"),
+                hovertemplate=(
+                    "x=%{x:.3f}<br>y=%{y:.3f}<br>%{text}<extra></extra>"
+                ),
                 showlegend=False,
-            )
+            ),
+            row=1,
+            col=column,
         )
 
-    path_trace_data = base_frame_data[-1]
+    path_trace_data = frame_data[-1]
     figure.add_trace(
         go.Scatter3d(
             x=path_trace_data["x"],
@@ -1446,55 +1504,194 @@ def render_landscape(
             line={"color": CHARCOAL, "width": 6},
             marker={
                 "color": YELLOW,
-                "size": 4,
+                "size": max(4, marker_size - 2),
                 "line": {"color": CHARCOAL, "width": 1},
             },
             name="best path",
             text=path_trace_data["text"],
             hovertemplate="%{text}<extra></extra>",
             showlegend=False,
-        )
+        ),
+        row=1,
+        col=column,
+    )
+
+
+def landscape_axis(title: str, bounds: tuple[float, float]) -> dict[str, Any]:
+    return {
+        "title": {"text": title, "font": {"size": 11}},
+        "gridcolor": WARM_GRAY,
+        "range": list(bounds),
+        "showbackground": True,
+        "backgroundcolor": PAPER,
+        "tickfont": {"size": 9},
+        "nticks": 5,
+    }
+
+
+def landscape_scene(
+    *,
+    x_range: tuple[float, float],
+    y_range: tuple[float, float],
+    z_range: tuple[float, float],
+    domain_x: tuple[float, float],
+    uirevision: str,
+    detail: bool,
+) -> dict[str, Any]:
+    return {
+        "bgcolor": PAPER,
+        "domain": {"x": list(domain_x), "y": [0.03, 0.96]},
+        "xaxis": landscape_axis("x gene", x_range),
+        "yaxis": landscape_axis("y gene", y_range),
+        "zaxis": landscape_axis("fitness", z_range),
+        "aspectmode": "manual",
+        "aspectratio": {
+            "x": 1.08,
+            "y": 1.08,
+            "z": 0.78 if detail else 0.64,
+        },
+        "camera": {
+            "center": {"x": 0.0, "y": 0.0, "z": -0.22},
+            "eye": {"x": 1.4, "y": -1.55, "z": 1.0},
+        },
+        "uirevision": uirevision,
+    }
+
+
+def render_landscape(
+    result: Any,
+    problem: LandscapeProblem,
+    generation: int,
+    plot_key: str,
+    visible_population: list[
+        tuple[int, tuple[float, float], float, str, tuple[int, ...]]
+    ],
+    top_population: list[
+        tuple[int, tuple[float, float], float, str, tuple[int, ...]]
+    ],
+) -> dict[str, Any]:
+    x_grid, y_grid, z_grid = landscape_surface(
+        problem.lower_bound, problem.upper_bound, problem.mutation_scale
+    )
+    detail_x_range, detail_y_range = landscape_detail_ranges(problem, top_population)
+    _, _, detail_z_grid = landscape_surface_region(
+        *detail_x_range,
+        *detail_y_range,
+        problem.mutation_scale,
+    )
+    base_global_population = ranked_population(
+        result.history[0], len(visible_population)
+    )
+    base_top_population = ranked_population(result.history[0], len(top_population))
+    base_detail_x_range, base_detail_y_range = landscape_detail_ranges(
+        problem, base_top_population
+    )
+    _, _, base_detail_z_grid = landscape_surface_region(
+        *base_detail_x_range,
+        *base_detail_y_range,
+        problem.mutation_scale,
+    )
+    base_global_data = landscape_frame_data(
+        base_global_population, result.history[:1]
+    )
+    base_detail_data = landscape_frame_data(base_top_population, result.history[:1])
+    current_global_data = landscape_frame_data(
+        visible_population, result.history[: generation + 1]
+    )
+    current_detail_data = landscape_frame_data(
+        top_population, result.history[: generation + 1]
+    )
+    z_min = float(np.min(z_grid))
+    z_max = float(np.max(z_grid))
+    detail_z_min = float(np.min(detail_z_grid))
+    detail_z_max = float(np.max(detail_z_grid))
+    figure = make_subplots(
+        rows=1,
+        cols=2,
+        specs=[[{"type": "surface"}, {"type": "surface"}]],
+        horizontal_spacing=0.035,
+        subplot_titles=("GLOBAL LANDSCAPE", "TOP PERFORMERS · 4.5× ZOOM"),
+    )
+    add_landscape_panel(
+        figure,
+        column=1,
+        panel_label="Global landscape",
+        x_grid=x_grid,
+        y_grid=y_grid,
+        z_grid=z_grid,
+        frame_data=base_global_data,
+        marker_size=5,
+    )
+    add_landscape_panel(
+        figure,
+        column=2,
+        panel_label="Leader detail",
+        x_grid=x_grid,
+        y_grid=y_grid,
+        z_grid=z_grid,
+        frame_data=base_detail_data,
+        marker_size=7,
     )
     figure.update_layout(
-        height=410,
+        height=470,
         paper_bgcolor=PAPER,
         font={
             "color": CHARCOAL,
             "family": "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
         },
-        margin={"l": 0, "r": 8, "t": 0, "b": 0},
+        margin={"l": 0, "r": 68, "t": 34, "b": 4},
         showlegend=False,
         uirevision=plot_key,
-        scene={
-            "bgcolor": PAPER,
-            "domain": {"x": [0.01, 0.84], "y": [0.02, 0.98]},
-            "xaxis": {
-                "title": "x gene",
-                "gridcolor": WARM_GRAY,
-                "range": [problem.lower_bound, problem.upper_bound],
+        coloraxis={
+            "cmin": z_min,
+            "cmax": z_max,
+            "colorscale": LANDSCAPE_COLORSCALE,
+            "colorbar": {
+                "bgcolor": PAPER,
+                "bordercolor": CHARCOAL,
+                "borderwidth": 1,
+                "len": 0.66,
+                "outlinecolor": CHARCOAL,
+                "thickness": 15,
+                "tickfont": {"size": 10},
+                "tickformat": ".2f",
+                "title": {"text": "FITNESS", "side": "top", "font": {"size": 10}},
+                "x": 1.01,
+                "xanchor": "left",
+                "y": 0.52,
             },
-            "yaxis": {
-                "title": "y gene",
-                "gridcolor": WARM_GRAY,
-                "range": [problem.lower_bound, problem.upper_bound],
-            },
-            "zaxis": {
-                "title": "fitness",
-                "gridcolor": WARM_GRAY,
-                "range": [z_min, z_max + 0.08],
-            },
-            "aspectmode": "manual",
-            "aspectratio": {"x": 1.35, "y": 1.35, "z": 0.66},
-            "camera": {"eye": {"x": 1.4, "y": -1.55, "z": 1.0}},
-            "uirevision": plot_key,
         },
+        scene=landscape_scene(
+            x_range=(problem.lower_bound, problem.upper_bound),
+            y_range=(problem.lower_bound, problem.upper_bound),
+            z_range=(z_min, z_max + 0.08),
+            domain_x=(0.0, 0.47),
+            uirevision=f"{plot_key}_global",
+            detail=False,
+        ),
+        scene2=landscape_scene(
+            x_range=base_detail_x_range,
+            y_range=base_detail_y_range,
+            z_range=(
+                float(np.min(base_detail_z_grid)) - 0.02,
+                float(np.max(base_detail_z_grid)) + 0.08,
+            ),
+            domain_x=(0.49, 0.96),
+            uirevision=f"{plot_key}_detail",
+            detail=True,
+        ),
+    )
+    figure.update_annotations(
+        font={"color": CHARCOAL, "size": 11},
+        y=1.0,
+        yanchor="bottom",
     )
 
     st.markdown(
         '<div class="stage-heading">'
         '<div class="section-label">Main stage / population on the fitness field</div>'
-        '<div class="stage-hint">SURFACE COLOR / fitness height · '
-        "POINT COLOR + SHAPE / reproduction method · BLACK TRAIL / best performer"
+        '<div class="stage-hint">LEFT / full field · RIGHT / top performers · '
+        "SHARED SURFACE COLOR / fitness height"
         "</div></div>",
         unsafe_allow_html=True,
     )
@@ -1510,7 +1707,14 @@ def render_landscape(
                 "scrollZoom": False,
             },
         )
-    return current_frame_data
+    return {
+        "traces": current_global_data + current_detail_data,
+        "detail_ranges": {
+            "x": list(detail_x_range),
+            "y": list(detail_y_range),
+            "z": [detail_z_min - 0.02, detail_z_max + 0.08],
+        },
+    }
 
 
 def set_playback_position(
@@ -1644,7 +1848,7 @@ def install_control_shortcuts(top_x_key: str, reset_top_x_key: str) -> None:
 
 
 def render_landscape_frame_data(
-    plot_key: str, frame_data: list[dict[str, list[Any]]]
+    plot_key: str, frame_data: dict[str, Any]
 ) -> None:
     payload = html.escape(json.dumps(frame_data, separators=(",", ":")))
     st.markdown(
@@ -1655,6 +1859,7 @@ def render_landscape_frame_data(
 
 def sync_landscape_frame(plot_key: str, generation: int) -> None:
     selector = f".st-key-{plot_key}_fitness_field .js-plotly-plot"
+    trace_indices = json.dumps(LANDSCAPE_DYNAMIC_TRACE_INDICES, separators=(",", ":"))
     st.html(
         f"""
         <script>
@@ -1668,13 +1873,21 @@ def sync_landscape_frame(plot_key: str, generation: int) -> None:
                     return;
                 }}
                 if (!chart || !source || !window.Plotly) return;
-                const traces = JSON.parse(source.textContent);
-                window.Plotly.restyle(chart, {{
+                const frame = JSON.parse(source.textContent);
+                const traces = frame.traces;
+                Promise.all([
+                    window.Plotly.restyle(chart, {{
                     x: traces.map((trace) => trace.x),
                     y: traces.map((trace) => trace.y),
                     z: traces.map((trace) => trace.z),
                     text: traces.map((trace) => trace.text),
-                }}, [1, 2, 3, 4, 5, 6]).then(() => {{
+                    }}, {trace_indices}),
+                    window.Plotly.relayout(chart, {{
+                        "scene2.xaxis.range": frame.detail_ranges.x,
+                        "scene2.yaxis.range": frame.detail_ranges.y,
+                        "scene2.zaxis.range": frame.detail_ranges.z,
+                    }}),
+                ]).then(() => {{
                     chart.dataset.generation = "{generation}";
                 }});
             }};
@@ -1899,7 +2112,11 @@ def render_experiment(
             )
 
     visible_population = ranked_population(snapshot, visible_count)
-    landscape_data: list[dict[str, list[Any]]] | None = None
+    top_population = ranked_population(
+        snapshot,
+        int(st.session_state.get(top_x_key, min(12, result.config.population_size))),
+    )
+    landscape_data: dict[str, Any] | None = None
     if result_key == "Phrase":
         render_phrase_population(
             problem,
@@ -1908,7 +2125,12 @@ def render_experiment(
         )
     else:
         landscape_data = render_landscape(
-            result, problem, generation, prefix, visible_population
+            result,
+            problem,
+            generation,
+            prefix,
+            visible_population,
+            top_population,
         )
 
     if landscape_data is not None:
