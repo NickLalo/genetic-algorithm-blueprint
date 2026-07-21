@@ -377,11 +377,17 @@ def test_switching_from_phrase_starts_a_stable_landscape_run() -> None:
     assert len(field_spec["data"]) == 14
     assert field_spec["layout"]["height"] == 470
     assert field_spec["layout"]["uirevision"] == "playback_2"
-    assert field_config["scrollZoom"] is True
+    assert field_config["scrollZoom"] is False
     assert field_spec["data"][0]["scene"] == "scene"
     assert field_spec["data"][7]["scene"] == "scene2"
     assert field_spec["data"][0]["coloraxis"] == "coloraxis"
     assert field_spec["data"][7]["coloraxis"] == "coloraxis"
+    assert field_spec["data"][1]["marker"]["symbol"] == "square"
+    assert field_spec["data"][1]["marker"]["color"] == "#e5ca74"
+    assert field_spec["data"][6]["marker"]["symbol"] == "square"
+    assert field_spec["data"][8]["marker"]["symbol"] == "square"
+    assert field_spec["data"][8]["marker"]["color"] == "#e5ca74"
+    assert field_spec["data"][13]["marker"]["symbol"] == "square"
     assert field_spec["data"][5]["marker"]["symbol"] == "square"
     assert field_spec["data"][5]["marker"]["color"] == "#e5ca74"
     assert field_spec["data"][12]["marker"]["symbol"] == "square"
@@ -406,7 +412,8 @@ def test_switching_from_phrase_starts_a_stable_landscape_run() -> None:
         for block in app.markdown
     )
     assert any(
-        "SCROLL / zoom · DRAG / rotate · WASD + ARROWS / pan" in block.value
+        "CTRL + SCROLL / zoom · DRAG / rotate · WASD + ARROWS / pan"
+        in block.value
         for block in app.markdown
     )
     camera_script = next(
@@ -422,6 +429,9 @@ def test_switching_from_phrase_starts_a_stable_landscape_run() -> None:
     assert 'chart.on("plotly_relayout", onRelayout)' in camera_script
     assert "center: shifted(" in camera_script
     assert "eye: shifted(" in camera_script
+    assert "if (!event.ctrlKey) return;" in camera_script
+    assert 'chart.addEventListener("wheel", onWheel, wheelOptions)' in camera_script
+    assert "passive: false" in camera_script
     assert "window.Plotly.relayout" in camera_script
     assert 'document.addEventListener("keydown", onKeyDown, true)' in camera_script
 

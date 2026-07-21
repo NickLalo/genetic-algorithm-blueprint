@@ -54,12 +54,13 @@ ORIGIN_SYMBOLS = {
     "new": "N",
 }
 PLOTLY_ORIGIN_SYMBOLS = {
-    "initial": "x",
+    "initial": "square",
     "survivor": "circle",
     "crossover": "square",
     "mutation": "diamond",
     "new": "square",
 }
+LANDSCAPE_ORIGIN_COLORS = {**ORIGIN_COLORS, "initial": YELLOW}
 PLAYBACK_SPEEDS = tuple(step / 4 for step in range(1, 13))
 # Preserve the cadence previously reached at 1.75× as the new 1× Normal.
 NORMAL_PLAYBACK_DELAY_SECONDS = 0.48 / 1.75
@@ -1061,11 +1062,11 @@ def evolution_chart(result: Any, generation: int, *, height: int = 330) -> go.Fi
     return style_figure(figure, height=height)
 
 
-def origin_badge(method: str) -> str:
+def origin_badge(method: str, visual_method: str | None = None) -> str:
     label = ORIGIN_LABELS[method]
     symbol = ORIGIN_SYMBOLS[method]
     return (
-        f'<span class="origin-badge origin-{method}" '
+        f'<span class="origin-badge origin-{visual_method or method}" '
         f'title="Reproduction method: {label}">{symbol} · {label}</span>'
     )
 
@@ -1076,7 +1077,10 @@ def origin_legend() -> str:
 
 
 def landscape_legend() -> str:
-    badges = "".join(origin_badge(method) for method in ORIGIN_LABELS)
+    badges = "".join(
+        origin_badge(method, "new" if method == "initial" else method)
+        for method in ORIGIN_LABELS
+    )
     path = (
         '<span class="best-path-badge">'
         '<span class="best-path-line" aria-hidden="true"></span>Best path</span>'
@@ -1531,7 +1535,7 @@ def add_landscape_panel(
                 mode="markers",
                 marker={
                     "size": marker_size,
-                    "color": ORIGIN_COLORS[method],
+                    "color": LANDSCAPE_ORIGIN_COLORS[method],
                     "symbol": PLOTLY_ORIGIN_SYMBOLS[method],
                     "line": {"color": CHARCOAL, "width": 1},
                     "opacity": 0.95,
@@ -1558,6 +1562,7 @@ def add_landscape_panel(
             marker={
                 "color": YELLOW,
                 "size": max(4, marker_size - 2),
+                "symbol": "square",
                 "line": {"color": CHARCOAL, "width": 1},
             },
             name="best path",
@@ -1744,7 +1749,7 @@ def render_landscape(
         '<div class="stage-heading">'
         '<div class="section-label">Main stage / population on the fitness field</div>'
         '<div class="stage-hint">LEFT / full field · RIGHT / top performers · '
-        "SCROLL / zoom · DRAG / rotate · WASD + ARROWS / pan"
+        "CTRL + SCROLL / zoom · DRAG / rotate · WASD + ARROWS / pan"
         "</div></div>",
         unsafe_allow_html=True,
     )
@@ -1757,7 +1762,7 @@ def render_landscape(
             config={
                 "displayModeBar": False,
                 "responsive": True,
-                "scrollZoom": True,
+                "scrollZoom": False,
             },
         )
         install_landscape_camera_controls(plot_key)
@@ -2004,6 +2009,37 @@ def install_landscape_camera_controls(plot_key: str) -> None:
                     selectScene(event);
                     chart.focus({{preventScroll: true}});
                 }};
+                const onWheel = (event) => {{
+                    if (!event.ctrlKey) return;
+                    selectScene(event);
+                    const camera = currentCamera(activeScene);
+                    const offset = subtract(camera.eye, camera.center);
+                    const viewingDistance = Math.max(
+                        0.05,
+                        Math.hypot(offset.x, offset.y, offset.z)
+                    );
+                    const wheelDelta = Math.max(-80, Math.min(80, event.deltaY));
+                    const requestedDistance = viewingDistance * Math.exp(
+                        wheelDelta * 0.0025
+                    );
+                    const nextDistance = Math.max(0.12, Math.min(20, requestedDistance));
+                    const scale = nextDistance / viewingDistance;
+                    const nextCamera = {{
+                        ...camera,
+                        eye: {{
+                            x: camera.center.x + offset.x * scale,
+                            y: camera.center.y + offset.y * scale,
+                            z: camera.center.z + offset.z * scale,
+                        }},
+                    }};
+
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+                    rememberCamera(activeScene, nextCamera);
+                    window.Plotly.relayout(chart, {{
+                        [`${{activeScene}}.camera`]: nextCamera,
+                    }});
+                }};
                 const onFocus = () => {{ focused = true; }};
                 const onBlur = () => {{ focused = false; }};
                 const onKeyDown = (event) => {{
@@ -2066,7 +2102,7 @@ def install_landscape_camera_controls(plot_key: str) -> None:
                 chart.tabIndex = 0;
                 chart.setAttribute(
                     "aria-label",
-                    "Interactive fitness landscape. Use W A S D or arrow keys to pan the active view."
+                    "Interactive fitness landscape. Hold Control while scrolling to zoom; use W A S D or arrow keys to pan the active view."
                 );
                 chart.setAttribute(
                     "aria-keyshortcuts",
@@ -2076,6 +2112,8 @@ def install_landscape_camera_controls(plot_key: str) -> None:
                 chart.addEventListener("pointermove", onPointerMove);
                 chart.addEventListener("pointerleave", onPointerLeave);
                 chart.addEventListener("pointerdown", onPointerDown);
+                const wheelOptions = {{capture: true, passive: false}};
+                chart.addEventListener("wheel", onWheel, wheelOptions);
                 chart.addEventListener("focus", onFocus);
                 chart.addEventListener("blur", onBlur);
                 if (typeof chart.on === "function") chart.on("plotly_relayout", onRelayout);
@@ -2087,6 +2125,7 @@ def install_landscape_camera_controls(plot_key: str) -> None:
                         chart.removeEventListener("pointermove", onPointerMove);
                         chart.removeEventListener("pointerleave", onPointerLeave);
                         chart.removeEventListener("pointerdown", onPointerDown);
+                        chart.removeEventListener("wheel", onWheel, wheelOptions);
                         chart.removeEventListener("focus", onFocus);
                         chart.removeEventListener("blur", onBlur);
                         if (typeof chart.removeListener === "function") {{
