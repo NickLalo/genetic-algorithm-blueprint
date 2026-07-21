@@ -387,9 +387,21 @@ def test_switching_from_phrase_starts_a_stable_landscape_run() -> None:
         for block in app.markdown
     )
     assert any(
-        "SCROLL / zoom each view · DRAG / rotate" in block.value
+        "SCROLL / zoom · DRAG / rotate · WASD + ARROWS / orbit" in block.value
         for block in app.markdown
     )
+    camera_script = next(
+        element.proto.body
+        for element in app.get("html")
+        if "__gaLandscapeCameraController" in element.proto.body
+    )
+    assert 'activeScene = "scene"' in camera_script
+    assert ': "scene2"' in camera_script
+    assert 'key === "w" || event.key === "ArrowUp"' in camera_script
+    assert 'key === "a" || event.key === "ArrowLeft"' in camera_script
+    assert "Math.hypot" in camera_script
+    assert "window.Plotly.relayout" in camera_script
+    assert 'document.addEventListener("keydown", onKeyDown, true)' in camera_script
 
     next(
         button for button in app.button if button.label == "Advance animation frame"

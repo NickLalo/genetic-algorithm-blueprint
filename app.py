@@ -315,6 +315,11 @@ st.markdown(
         padding: .15rem 0 .4rem;
     }
 
+    div[class*="st-key-landscape_stage_"] .js-plotly-plot:focus-visible {
+        outline: 3px solid var(--lavender);
+        outline-offset: -3px;
+    }
+
     .best-path-badge {
         align-items: center;
         background: var(--paper);
@@ -1739,7 +1744,7 @@ def render_landscape(
         '<div class="stage-heading">'
         '<div class="section-label">Main stage / population on the fitness field</div>'
         '<div class="stage-hint">LEFT / full field · RIGHT / top performers · '
-        "SCROLL / zoom each view · DRAG / rotate"
+        "SCROLL / zoom · DRAG / rotate · WASD + ARROWS / orbit"
         "</div></div>",
         unsafe_allow_html=True,
     )
@@ -1755,6 +1760,7 @@ def render_landscape(
                 "scrollZoom": True,
             },
         )
+        install_landscape_camera_controls(plot_key)
     return {
         "traces": current_global_data + current_detail_data,
         "detail_ranges": {
@@ -1902,6 +1908,134 @@ def render_landscape_frame_data(
     st.markdown(
         f'<div id="{plot_key}_landscape_frame_data" hidden>{payload}</div>',
         unsafe_allow_html=True,
+    )
+
+
+def install_landscape_camera_controls(plot_key: str) -> None:
+    selector = f".st-key-{plot_key}_fitness_field .js-plotly-plot"
+    st.html(
+        f"""
+        <script>
+        (() => {{
+            const controllerKey = "__gaLandscapeCameraController";
+            const previous = window[controllerKey];
+            if (previous && previous.cleanup) previous.cleanup();
+
+            let attempts = 0;
+            const attach = () => {{
+                const chart = document.querySelector({json.dumps(selector)});
+                if ((!chart || !window.Plotly) && attempts++ < 40) {{
+                    window.setTimeout(attach, 25);
+                    return;
+                }}
+                if (!chart || !window.Plotly) return;
+
+                let hovered = false;
+                let focused = false;
+                let activeScene = "scene";
+                const selectScene = (event) => {{
+                    const bounds = chart.getBoundingClientRect();
+                    activeScene = event.clientX < bounds.left + bounds.width * 0.49
+                        ? "scene"
+                        : "scene2";
+                }};
+                const onPointerEnter = (event) => {{
+                    hovered = true;
+                    selectScene(event);
+                }};
+                const onPointerMove = (event) => selectScene(event);
+                const onPointerLeave = () => {{ hovered = false; }};
+                const onPointerDown = (event) => {{
+                    selectScene(event);
+                    chart.focus({{preventScroll: true}});
+                }};
+                const onFocus = () => {{ focused = true; }};
+                const onBlur = () => {{ focused = false; }};
+                const onKeyDown = (event) => {{
+                    if ((!hovered && !focused) || event.ctrlKey || event.metaKey || event.altKey) {{
+                        return;
+                    }}
+                    const key = event.key.toLowerCase();
+                    const yawDelta = key === "a" || event.key === "ArrowLeft"
+                        ? -0.12
+                        : key === "d" || event.key === "ArrowRight"
+                            ? 0.12
+                            : 0;
+                    const pitchDelta = key === "w" || event.key === "ArrowUp"
+                        ? 0.10
+                        : key === "s" || event.key === "ArrowDown"
+                            ? -0.10
+                            : 0;
+                    if (!yawDelta && !pitchDelta) return;
+
+                    const sceneLayout = chart.layout && chart.layout[activeScene];
+                    const camera = sceneLayout && sceneLayout.camera
+                        ? sceneLayout.camera
+                        : {{eye: {{x: 1.4, y: -1.55, z: 1.0}}}};
+                    const eye = camera.eye || {{x: 1.4, y: -1.55, z: 1.0}};
+                    const radius = Math.max(
+                        0.05,
+                        Math.hypot(eye.x || 0, eye.y || 0, eye.z || 0)
+                    );
+                    const yaw = Math.atan2(eye.y || 0, eye.x || 0) + yawDelta;
+                    const currentPitch = Math.asin(
+                        Math.max(-1, Math.min(1, (eye.z || 0) / radius))
+                    );
+                    const pitch = Math.max(
+                        -Math.PI * 0.44,
+                        Math.min(Math.PI * 0.44, currentPitch + pitchDelta)
+                    );
+                    const planarRadius = radius * Math.cos(pitch);
+                    const nextCamera = {{
+                        ...camera,
+                        eye: {{
+                            x: planarRadius * Math.cos(yaw),
+                            y: planarRadius * Math.sin(yaw),
+                            z: radius * Math.sin(pitch),
+                        }},
+                    }};
+
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+                    window.Plotly.relayout(chart, {{
+                        [`${{activeScene}}.camera`]: nextCamera,
+                    }});
+                }};
+
+                chart.tabIndex = 0;
+                chart.setAttribute(
+                    "aria-label",
+                    "Interactive fitness landscape. Use W A S D or arrow keys to orbit the active view."
+                );
+                chart.setAttribute(
+                    "aria-keyshortcuts",
+                    "W A S D ArrowUp ArrowDown ArrowLeft ArrowRight"
+                );
+                chart.addEventListener("pointerenter", onPointerEnter);
+                chart.addEventListener("pointermove", onPointerMove);
+                chart.addEventListener("pointerleave", onPointerLeave);
+                chart.addEventListener("pointerdown", onPointerDown);
+                chart.addEventListener("focus", onFocus);
+                chart.addEventListener("blur", onBlur);
+                document.addEventListener("keydown", onKeyDown, true);
+
+                window[controllerKey] = {{
+                    cleanup: () => {{
+                        chart.removeEventListener("pointerenter", onPointerEnter);
+                        chart.removeEventListener("pointermove", onPointerMove);
+                        chart.removeEventListener("pointerleave", onPointerLeave);
+                        chart.removeEventListener("pointerdown", onPointerDown);
+                        chart.removeEventListener("focus", onFocus);
+                        chart.removeEventListener("blur", onBlur);
+                        document.removeEventListener("keydown", onKeyDown, true);
+                    }},
+                }};
+            }};
+            window.requestAnimationFrame(attach);
+        }})();
+        </script>
+        """,
+        unsafe_allow_javascript=True,
     )
 
 
