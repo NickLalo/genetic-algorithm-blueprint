@@ -65,6 +65,7 @@ class PhraseProblem:
 
 Point = tuple[float, float]
 LandscapePeak = tuple[float, float, float, float]
+LandscapeRidge = tuple[float, float, float, float, float, float]
 LANDSCAPE_TERRAIN_SEED_SALT = 0x9E3779B97F4A7C15
 
 
@@ -78,6 +79,7 @@ class LandscapeProblem:
     goal_tolerance_percent: float = 0.5
     seed: int = 112
     _peaks: tuple[LandscapePeak, ...] = field(init=False, repr=False)
+    _ridges: tuple[LandscapeRidge, ...] = field(init=False, repr=False)
     _ripple_x: float = field(init=False, repr=False)
     _ripple_y: float = field(init=False, repr=False)
     _ripple_phase_x: float = field(init=False, repr=False)
@@ -108,7 +110,7 @@ class LandscapeProblem:
             (
                 *global_center,
                 global_amplitude,
-                rng.uniform(0.042, 0.055) * span,
+                rng.uniform(0.040, 0.052) * span,
             )
         ]
         minimum_global_distance = 0.28 * span
@@ -135,15 +137,89 @@ class LandscapeProblem:
                 peaks.append(
                     (
                         *center,
-                        global_amplitude * rng.uniform(0.52, 0.66),
-                        rng.uniform(0.075, 0.12) * span,
+                        global_amplitude * rng.uniform(0.45, 0.58),
+                        rng.uniform(0.075, 0.11) * span,
                     )
                 )
                 break
             else:  # pragma: no cover - defensive fallback for unusual bounds
                 raise RuntimeError("could not place separated landscape peaks")
 
-        object.__setattr__(self, "_peaks", tuple(peaks))
+        ridges: list[LandscapeRidge] = []
+        localized_summits: list[LandscapePeak] = []
+        for core_x, core_y, _, _ in peaks[1:]:
+            base_angle = rng.uniform(-math.pi, math.pi)
+            branch_angles = (
+                base_angle + rng.uniform(-0.25, 0.25),
+                base_angle
+                + rng.choice((-1, 1)) * rng.uniform(0.9, 1.45)
+                + rng.uniform(-0.15, 0.15),
+            )
+            for initial_angle in branch_angles:
+                for _attempt in range(100):
+                    angle = initial_angle + rng.uniform(-0.35, 0.35)
+                    bend = rng.uniform(-0.42, 0.42)
+                    segment_length = rng.uniform(0.055, 0.085) * span
+                    joint = (
+                        core_x + math.cos(angle) * segment_length,
+                        core_y + math.sin(angle) * segment_length,
+                    )
+                    tip_angle = angle + bend
+                    tip = (
+                        joint[0] + math.cos(tip_angle) * segment_length,
+                        joint[1] + math.sin(tip_angle) * segment_length,
+                    )
+                    boundary_margin = 0.05 * span
+                    if all(
+                        self.lower_bound + boundary_margin
+                        <= coordinate
+                        <= self.upper_bound - boundary_margin
+                        for coordinate in tip
+                    ):
+                        break
+                else:  # pragma: no cover - cores have ample inward directions
+                    continue
+
+                across_width = rng.uniform(0.022, 0.038) * span
+                first_center = ((core_x + joint[0]) / 2, (core_y + joint[1]) / 2)
+                second_center = ((joint[0] + tip[0]) / 2, (joint[1] + tip[1]) / 2)
+                ridges.extend(
+                    (
+                        (
+                            *first_center,
+                            global_amplitude * rng.uniform(0.07, 0.12),
+                            segment_length * rng.uniform(0.68, 0.86),
+                            across_width,
+                            angle,
+                        ),
+                        (
+                            *second_center,
+                            global_amplitude * rng.uniform(0.06, 0.11),
+                            segment_length * rng.uniform(0.68, 0.86),
+                            across_width * rng.uniform(0.82, 1.08),
+                            tip_angle,
+                        ),
+                    )
+                )
+                localized_summits.append(
+                    (
+                        *tip,
+                        global_amplitude * rng.uniform(0.13, 0.21),
+                        rng.uniform(0.025, 0.04) * span,
+                    )
+                )
+
+        global_pedestal: LandscapePeak = (
+            *global_center,
+            global_amplitude * rng.uniform(0.04, 0.06),
+            rng.uniform(0.095, 0.125) * span,
+        )
+        object.__setattr__(
+            self,
+            "_peaks",
+            tuple(peaks + [global_pedestal] + localized_summits),
+        )
+        object.__setattr__(self, "_ridges", tuple(ridges))
         object.__setattr__(self, "_ripple_x", rng.uniform(1.8, 2.6))
         object.__setattr__(self, "_ripple_y", rng.uniform(1.5, 2.3))
         object.__setattr__(self, "_ripple_phase_x", rng.uniform(-math.pi, math.pi))
@@ -188,6 +264,25 @@ class LandscapeProblem:
         for center_x, center_y, amplitude, width in self._peaks:
             distance = (x - center_x) ** 2 + (y - center_y) ** 2
             height += amplitude * math.exp(-distance / (2 * width**2))
+        for (
+            center_x,
+            center_y,
+            amplitude,
+            along_width,
+            across_width,
+            angle,
+        ) in self._ridges:
+            delta_x = x - center_x
+            delta_y = y - center_y
+            along = math.cos(angle) * delta_x + math.sin(angle) * delta_y
+            across = -math.sin(angle) * delta_x + math.cos(angle) * delta_y
+            height += amplitude * math.exp(
+                -0.5
+                * (
+                    (along / along_width) ** 2
+                    + (across / across_width) ** 2
+                )
+            )
         height += 0.035 * math.sin(
             self._ripple_x * normalized_x + self._ripple_phase_x
         ) * math.cos(self._ripple_y * normalized_y + self._ripple_phase_y)
@@ -231,6 +326,7 @@ class LandscapeProblem:
         ]
         grid_points.sort(key=self.fitness, reverse=True)
         starts = [(peak[0], peak[1]) for peak in self._peaks]
+        starts.extend((ridge[0], ridge[1]) for ridge in self._ridges)
         starts.extend(grid_points[:12])
         candidates = [self._refine_peak(start) for start in starts]
         return max(candidates, key=self.fitness)

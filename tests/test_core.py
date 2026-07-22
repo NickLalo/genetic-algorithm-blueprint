@@ -236,6 +236,14 @@ def test_landscape_seed_changes_the_space_reproducibly() -> None:
     assert first.reference_peak != different.reference_peak
 
 
+def test_seeded_landscape_has_curved_spur_ridges_and_local_summits() -> None:
+    problem = LandscapeProblem(seed=112)
+
+    assert len(problem._ridges) == 12
+    assert len(problem._peaks) == 11
+    assert all(ridge[3] > ridge[4] for ridge in problem._ridges)
+
+
 def test_default_landscape_strategy_solves_seeded_spaces_reliably() -> None:
     successes = 0
     for seed in range(100):
@@ -243,10 +251,10 @@ def test_default_landscape_strategy_solves_seeded_spaces_reliably() -> None:
         result = GeneticAlgorithm(
             problem,
             EvolutionConfig(
-                population_size=40,
-                survive_percent=30,
-                crossover_percent=10,
-                mutation_percent=20,
+                population_size=30,
+                survive_percent=20,
+                crossover_percent=15,
+                mutation_percent=25,
                 random_percent=40,
                 max_generations=200,
                 stagnation_limit=80,

@@ -384,18 +384,19 @@ def test_landscape_ui_run_has_no_exceptions() -> None:
         item for item in app.number_input if item.label == "Random seed"
     )
     assert seed_input.value == page_seed
-    assert (
-        next(item for item in app.number_input if item.label == "Population").value
-        == 40
-    )
+    configured_numbers = {item.label: item.value for item in app.number_input}
+    assert configured_numbers["Mutation step"] == pytest.approx(0.55)
+    assert configured_numbers["Population"] == 30
+    assert configured_numbers["Maximum generations"] == 200
+    assert configured_numbers["No-improvement limit"] == 80
     assert {
         slider.label: slider.value
         for slider in app.slider
         if slider.label in {"Survive", "Crossover", "Mutation", "Random newcomers"}
     } == {
-        "Survive": 30,
-        "Crossover": 10,
-        "Mutation": 20,
+        "Survive": 20,
+        "Crossover": 15,
+        "Mutation": 25,
         "Random newcomers": 40,
     }
     seed_input.set_value(112).run()
@@ -431,7 +432,7 @@ def test_landscape_ui_run_has_no_exceptions() -> None:
         group for group in app.get("button_group") if group.label == "Population"
     )
     assert population_control.value == "All members"
-    assert measurement_attribute(app, "members") == "40 / 40"
+    assert measurement_attribute(app, "members") == "30 / 30"
     assert next(
         slider for slider in app.slider if slider.label == "Top X performers"
     ).disabled
@@ -442,7 +443,7 @@ def test_landscape_ui_run_has_no_exceptions() -> None:
     ).set_value(9).run()
 
     assert not list(app.exception)
-    assert measurement_attribute(app, "members") == "9 / 40"
+    assert measurement_attribute(app, "members") == "9 / 30"
 
 
 def test_landscape_seed_control_changes_the_rendered_space() -> None:
@@ -533,10 +534,12 @@ def test_switching_from_phrase_starts_a_stable_landscape_run() -> None:
     assert app.session_state["run_serial"] == phrase_run_serial + 1
     result = app.session_state["experiment"][2]
     problem = app.session_state["experiment"][1]
-    assert result.config.population_size == 40
-    assert result.config.percentages == (30, 10, 20, 40)
+    assert result.config.population_size == 30
+    assert result.config.percentages == (20, 15, 25, 40)
+    assert result.config.max_generations == 200
+    assert result.config.stagnation_limit == 80
     assert problem.seed == result.config.seed
-    assert measurement_attribute(app, "members") == "40 / 40"
+    assert measurement_attribute(app, "members") == "30 / 30"
     assert measurement_attribute(app, "generation").startswith("0 /")
     assert any(button.label == "Ⅱ Pause" for button in app.button)
     field_plot = app.get("plotly_chart")[0]
