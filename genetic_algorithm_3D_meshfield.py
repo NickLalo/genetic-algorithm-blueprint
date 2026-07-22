@@ -8,7 +8,7 @@ from ga_blueprint import EvolutionConfig, GeneticAlgorithm, LandscapeProblem
 
 
 if __name__ == "__main__":
-    problem = LandscapeProblem()
+    problem = LandscapeProblem(seed=112)
     config = EvolutionConfig(
         population_size=120,
         max_generations=200,

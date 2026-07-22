@@ -30,7 +30,7 @@ def main() -> None:
         target_fitness = problem.maximum_fitness
         improvement_tolerance = 0.0
     else:
-        problem = LandscapeProblem()
+        problem = LandscapeProblem(seed=args.seed)
         target_fitness = problem.goal_fitness
         improvement_tolerance = 1e-6
 

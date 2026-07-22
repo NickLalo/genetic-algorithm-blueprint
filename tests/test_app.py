@@ -404,6 +404,7 @@ def test_landscape_ui_run_has_no_exceptions() -> None:
     assert not list(app.exception)
     assert len(app.get("plotly_chart")) == 1
     result = app.session_state["experiment"][2]
+    problem = app.session_state["experiment"][1]
     assert result.stop_reason == "target fitness reached"
     assert result.generations < result.config.max_generations
     assert (
@@ -413,14 +414,15 @@ def test_landscape_ui_run_has_no_exceptions() -> None:
     )
     assert result.config.improvement_tolerance == 1e-6
     assert result.config.seed == 112
+    assert problem.seed == result.config.seed
     assert result.config.target_fitness == pytest.approx(
-        app.session_state["experiment"][1].goal_fitness
+        problem.goal_fitness
     )
     assert f"{result.history[0].best_fitness:.4f}" in measurement_markup(app)
     fitness_markup = next(
         block.value for block in app.markdown if 'class="fitness-panel' in block.value
     )
-    assert "REFERENCE PEAK 1.2427" in fitness_markup
+    assert f"REFERENCE PEAK {problem.reference_peak_fitness:.4f}" in fitness_markup
     assert "GOAL ≥ 99.5% OF PEAK" in fitness_markup
     assert "Accepted peak range: 99.5% or better" in fitness_markup
     assert "exploration included" in fitness_markup
@@ -441,6 +443,32 @@ def test_landscape_ui_run_has_no_exceptions() -> None:
 
     assert not list(app.exception)
     assert measurement_attribute(app, "members") == "9 / 40"
+
+
+def test_landscape_seed_control_changes_the_rendered_space() -> None:
+    runs = []
+    for seed in (101, 202):
+        app = AppTest.from_file("app.py", default_timeout=20).run()
+        app.radio[0].set_value("3D landscape").run()
+        app = open_configuration(app)
+        seed_input = next(
+            item for item in app.number_input if item.label == "Random seed"
+        )
+        seed_input.set_value(seed).run()
+        app = run_evolution(app)
+        runs.append(
+            (
+                app.session_state["experiment"][1],
+                json.loads(app.get("plotly_chart")[0].proto.spec)["data"][0]["z"],
+            )
+        )
+        assert not list(app.exception)
+
+    (first_problem, first_surface), (second_problem, second_surface) = runs
+    assert first_problem.seed == 101
+    assert second_problem.seed == 202
+    assert first_problem.reference_peak != second_problem.reference_peak
+    assert first_surface != second_surface
 
 
 def test_landscape_seed_is_random_per_page_and_stable_across_reruns() -> None:
@@ -471,10 +499,12 @@ def test_landscape_run_supports_a_hot_reloaded_legacy_problem_class() -> None:
         """Proxy the previous class shape, which had no relative-goal properties."""
 
         def __init__(self, *args: object, **kwargs: object) -> None:
+            if "seed" in kwargs:
+                raise TypeError("unexpected keyword argument 'seed'")
             self._problem = current_problem_class(*args, **kwargs)
 
         def __getattr__(self, name: str) -> object:
-            if name in {"goal_fitness", "goal_tolerance_percent"}:
+            if name in {"goal_fitness", "goal_tolerance_percent", "seed"}:
                 raise AttributeError(name)
             return getattr(self._problem, name)
 
@@ -502,8 +532,10 @@ def test_switching_from_phrase_starts_a_stable_landscape_run() -> None:
     assert app.session_state["experiment"][0] == "3D landscape"
     assert app.session_state["run_serial"] == phrase_run_serial + 1
     result = app.session_state["experiment"][2]
+    problem = app.session_state["experiment"][1]
     assert result.config.population_size == 40
     assert result.config.percentages == (30, 10, 20, 40)
+    assert problem.seed == result.config.seed
     assert measurement_attribute(app, "members") == "40 / 40"
     assert measurement_attribute(app, "generation").startswith("0 /")
     assert any(button.label == "Ⅱ Pause" for button in app.button)

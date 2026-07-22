@@ -203,13 +203,61 @@ def test_landscape_genomes_stay_in_bounds() -> None:
     )
 
 
-def test_landscape_reference_peak_matches_the_benchmark_maximum() -> None:
-    problem = LandscapeProblem()
+def test_landscape_reference_peak_matches_the_seeded_space_maximum() -> None:
+    problem = LandscapeProblem(seed=112)
 
-    assert problem.reference_peak_fitness == pytest.approx(1.2426702040765907)
+    x_axis = [problem.lower_bound + index * 0.1 for index in range(101)]
+    sampled_maximum = max(
+        problem.fitness((x, y)) for x in x_axis for y in x_axis
+    )
+    assert problem.reference_peak_fitness >= sampled_maximum
+    assert all(
+        problem.lower_bound <= coordinate <= problem.upper_bound
+        for coordinate in problem.reference_peak
+    )
     assert problem.goal_fitness == pytest.approx(
         problem.reference_peak_fitness * 0.995
     )
+
+
+def test_landscape_seed_changes_the_space_reproducibly() -> None:
+    first = LandscapeProblem(seed=314159)
+    repeated = LandscapeProblem(seed=314159)
+    different = LandscapeProblem(seed=271828)
+    sample_points = ((-4.0, -1.0), (0.0, 0.0), (2.5, 3.5))
+
+    assert [first.fitness(point) for point in sample_points] == [
+        repeated.fitness(point) for point in sample_points
+    ]
+    assert first.reference_peak == repeated.reference_peak
+    assert [first.fitness(point) for point in sample_points] != [
+        different.fitness(point) for point in sample_points
+    ]
+    assert first.reference_peak != different.reference_peak
+
+
+def test_default_landscape_strategy_solves_seeded_spaces_reliably() -> None:
+    successes = 0
+    for seed in range(100):
+        problem = LandscapeProblem(seed=seed)
+        result = GeneticAlgorithm(
+            problem,
+            EvolutionConfig(
+                population_size=40,
+                survive_percent=30,
+                crossover_percent=10,
+                mutation_percent=20,
+                random_percent=40,
+                max_generations=200,
+                stagnation_limit=80,
+                target_fitness=problem.goal_fitness,
+                seed=seed,
+                improvement_tolerance=1e-6,
+            ),
+        ).run()
+        successes += result.stop_reason == "target fitness reached"
+
+    assert successes >= 98
 
 
 def test_landscape_goal_tolerance_is_validated() -> None:

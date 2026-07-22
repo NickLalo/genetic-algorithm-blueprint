@@ -3,7 +3,7 @@
 from ga_blueprint import EvolutionConfig, GeneticAlgorithm, LandscapeProblem
 
 
-problem = LandscapeProblem()
+problem = LandscapeProblem(seed=112)
 config = EvolutionConfig(
     max_generations=150,
     stagnation_limit=60,

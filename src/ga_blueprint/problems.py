@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import math
 import random
 import string
@@ -64,16 +64,27 @@ class PhraseProblem:
 
 
 Point = tuple[float, float]
+LandscapePeak = tuple[float, float, float, float]
+LANDSCAPE_TERRAIN_SEED_SALT = 0x9E3779B97F4A7C15
 
 
 @dataclass(frozen=True, slots=True)
 class LandscapeProblem:
-    """Find the highest peak in a deliberately deceptive 3D landscape."""
+    """Find the highest peak in a seeded, deliberately deceptive landscape."""
 
     lower_bound: float = -5.0
     upper_bound: float = 5.0
     mutation_scale: float = 0.55
     goal_tolerance_percent: float = 0.5
+    seed: int = 112
+    _peaks: tuple[LandscapePeak, ...] = field(init=False, repr=False)
+    _ripple_x: float = field(init=False, repr=False)
+    _ripple_y: float = field(init=False, repr=False)
+    _ripple_phase_x: float = field(init=False, repr=False)
+    _ripple_phase_y: float = field(init=False, repr=False)
+    _reference_peak: Point | None = field(
+        init=False, default=None, repr=False, compare=False
+    )
 
     def __post_init__(self) -> None:
         if self.lower_bound >= self.upper_bound:
@@ -83,14 +94,78 @@ class LandscapeProblem:
         if not 0 <= self.goal_tolerance_percent < 100:
             raise ValueError("goal_tolerance_percent must be between 0 and 100")
 
+        # One user-facing seed controls both systems, while the salt keeps the
+        # terrain parameters independent from the algorithm's random stream.
+        rng = random.Random(self.seed ^ LANDSCAPE_TERRAIN_SEED_SALT)
+        span = self.upper_bound - self.lower_bound
+        center_margin = 0.18 * span
+        global_center = (
+            rng.uniform(self.lower_bound + center_margin, self.upper_bound - center_margin),
+            rng.uniform(self.lower_bound + center_margin, self.upper_bound - center_margin),
+        )
+        global_amplitude = rng.uniform(1.30, 1.42)
+        peaks: list[LandscapePeak] = [
+            (
+                *global_center,
+                global_amplitude,
+                rng.uniform(0.042, 0.055) * span,
+            )
+        ]
+        minimum_global_distance = 0.28 * span
+        minimum_local_distance = 0.18 * span
+        for _ in range(3):
+            for _attempt in range(500):
+                center = (
+                    rng.uniform(
+                        self.lower_bound + center_margin,
+                        self.upper_bound - center_margin,
+                    ),
+                    rng.uniform(
+                        self.lower_bound + center_margin,
+                        self.upper_bound - center_margin,
+                    ),
+                )
+                if math.dist(center, global_center) < minimum_global_distance:
+                    continue
+                if any(
+                    math.dist(center, (peak[0], peak[1])) < minimum_local_distance
+                    for peak in peaks[1:]
+                ):
+                    continue
+                peaks.append(
+                    (
+                        *center,
+                        global_amplitude * rng.uniform(0.52, 0.66),
+                        rng.uniform(0.075, 0.12) * span,
+                    )
+                )
+                break
+            else:  # pragma: no cover - defensive fallback for unusual bounds
+                raise RuntimeError("could not place separated landscape peaks")
+
+        object.__setattr__(self, "_peaks", tuple(peaks))
+        object.__setattr__(self, "_ripple_x", rng.uniform(1.8, 2.6))
+        object.__setattr__(self, "_ripple_y", rng.uniform(1.5, 2.3))
+        object.__setattr__(self, "_ripple_phase_x", rng.uniform(-math.pi, math.pi))
+        object.__setattr__(self, "_ripple_phase_y", rng.uniform(-math.pi, math.pi))
+
     @property
     def name(self) -> str:
         return "3D peak finder"
 
     @property
     def reference_peak_fitness(self) -> float:
-        """Numerically verified peak of the unconstrained benchmark landscape."""
-        return self.fitness((2.63766655, 2.14350758))
+        """Numerically verified maximum for this seeded landscape."""
+        return self.fitness(self.reference_peak)
+
+    @property
+    def reference_peak(self) -> Point:
+        """Return a high-precision numerical maximum for this seeded landscape."""
+        if self._reference_peak is None:
+            object.__setattr__(self, "_reference_peak", self._find_reference_peak())
+        if self._reference_peak is None:  # pragma: no cover - narrows the type
+            raise RuntimeError("reference peak calculation failed")
+        return self._reference_peak
 
     @property
     def goal_fitness(self) -> float:
@@ -105,19 +180,17 @@ class LandscapeProblem:
 
     def fitness(self, genome: Point) -> float:
         x, y = genome
-        # One narrow global peak and several attractive local peaks make the
-        # random-newcomer part of the original strategy useful.
-        peaks = (
-            (2.65, 2.15, 1.35, 0.46),
-            (-2.45, -1.75, 1.02, 1.05),
-            (-1.65, 2.75, 0.82, 0.78),
-            (2.60, -2.85, 0.68, 1.15),
-        )
-        height = -0.035 * math.sqrt(x * x + y * y)
-        for center_x, center_y, amplitude, width in peaks:
+        span = self.upper_bound - self.lower_bound
+        domain_center = (self.lower_bound + self.upper_bound) / 2
+        normalized_x = (x - domain_center) * 10 / span
+        normalized_y = (y - domain_center) * 10 / span
+        height = -0.035 * math.hypot(normalized_x, normalized_y)
+        for center_x, center_y, amplitude, width in self._peaks:
             distance = (x - center_x) ** 2 + (y - center_y) ** 2
             height += amplitude * math.exp(-distance / (2 * width**2))
-        height += 0.035 * math.sin(2.2 * x) * math.cos(1.8 * y)
+        height += 0.035 * math.sin(
+            self._ripple_x * normalized_x + self._ripple_phase_x
+        ) * math.cos(self._ripple_y * normalized_y + self._ripple_phase_y)
         return height
 
     def crossover(self, parent_a: Point, parent_b: Point, rng: random.Random) -> Point:
@@ -144,3 +217,36 @@ class LandscapeProblem:
             min(self.upper_bound, max(self.lower_bound, genome[0])),
             min(self.upper_bound, max(self.lower_bound, genome[1])),
         )
+
+    def _find_reference_peak(self) -> Point:
+        span = self.upper_bound - self.lower_bound
+        grid_steps = 12
+        grid_points = [
+            (
+                self.lower_bound + x_index * span / grid_steps,
+                self.lower_bound + y_index * span / grid_steps,
+            )
+            for x_index in range(grid_steps + 1)
+            for y_index in range(grid_steps + 1)
+        ]
+        grid_points.sort(key=self.fitness, reverse=True)
+        starts = [(peak[0], peak[1]) for peak in self._peaks]
+        starts.extend(grid_points[:12])
+        candidates = [self._refine_peak(start) for start in starts]
+        return max(candidates, key=self.fitness)
+
+    def _refine_peak(self, start: Point) -> Point:
+        point = self._clamp(start)
+        step = (self.upper_bound - self.lower_bound) / 10
+        while step > 1e-8:
+            candidates = [
+                self._clamp((point[0] + x_step * step, point[1] + y_step * step))
+                for x_step in (-1, 0, 1)
+                for y_step in (-1, 0, 1)
+            ]
+            best = max(candidates, key=self.fitness)
+            if self.fitness(best) > self.fitness(point):
+                point = best
+            else:
+                step /= 2
+        return point

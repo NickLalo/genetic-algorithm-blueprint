@@ -117,6 +117,36 @@ def landscape_goal_fitness(problem: LandscapeProblem) -> float:
     return problem.reference_peak_fitness * (1 - tolerance_percent / 100)
 
 
+def make_landscape_problem(
+    *,
+    lower_bound: float = -5.0,
+    upper_bound: float = 5.0,
+    mutation_scale: float = 0.55,
+    seed: int,
+) -> LandscapeProblem:
+    """Build a seeded problem while tolerating a stale hot-reloaded class."""
+    try:
+        return LandscapeProblem(
+            lower_bound=lower_bound,
+            upper_bound=upper_bound,
+            mutation_scale=mutation_scale,
+            seed=seed,
+        )
+    except TypeError as error:
+        if "seed" not in str(error):
+            raise
+        return LandscapeProblem(
+            lower_bound=lower_bound,
+            upper_bound=upper_bound,
+            mutation_scale=mutation_scale,
+        )
+
+
+def landscape_problem_seed(problem: LandscapeProblem, fallback: int = 112) -> int:
+    """Read the terrain seed, including during a backend hot reload."""
+    return int(getattr(problem, "seed", fallback))
+
+
 st.set_page_config(
     page_title="Watch a Population Evolve",
     page_icon="🧬",
@@ -1424,7 +1454,10 @@ def render_phrase_population(
 
 @st.cache_data(show_spinner=False)
 def landscape_surface(
-    lower_bound: float, upper_bound: float, mutation_scale: float
+    lower_bound: float,
+    upper_bound: float,
+    mutation_scale: float,
+    seed: int,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return landscape_surface_region(
         lower_bound,
@@ -1432,6 +1465,7 @@ def landscape_surface(
         lower_bound,
         upper_bound,
         mutation_scale,
+        seed,
     )
 
 
@@ -1442,11 +1476,13 @@ def landscape_surface_region(
     y_lower: float,
     y_upper: float,
     mutation_scale: float,
+    seed: int,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    problem = LandscapeProblem(
-        min(x_lower, y_lower),
-        max(x_upper, y_upper),
-        mutation_scale,
+    problem = make_landscape_problem(
+        lower_bound=min(x_lower, y_lower),
+        upper_bound=max(x_upper, y_upper),
+        mutation_scale=mutation_scale,
+        seed=seed,
     )
     x_axis = np.linspace(x_lower, x_upper, 72)
     y_axis = np.linspace(y_lower, y_upper, 72)
@@ -1470,7 +1506,10 @@ def analysis_details(
             f"target {problem.target!r}",
         )
     _, _, z_grid = landscape_surface(
-        problem.lower_bound, problem.upper_bound, problem.mutation_scale
+        problem.lower_bound,
+        problem.upper_bound,
+        problem.mutation_scale,
+        landscape_problem_seed(problem),
     )
     return (
         float(np.min(z_grid)) - 0.05,
@@ -1688,13 +1727,17 @@ def render_landscape(
     ],
 ) -> dict[str, Any]:
     x_grid, y_grid, z_grid = landscape_surface(
-        problem.lower_bound, problem.upper_bound, problem.mutation_scale
+        problem.lower_bound,
+        problem.upper_bound,
+        problem.mutation_scale,
+        landscape_problem_seed(problem, result.config.seed),
     )
     detail_x_range, detail_y_range = landscape_detail_ranges(problem, top_population)
     _, _, detail_z_grid = landscape_surface_region(
         *detail_x_range,
         *detail_y_range,
         problem.mutation_scale,
+        landscape_problem_seed(problem, result.config.seed),
     )
     base_global_population = ranked_population(
         result.history[0], len(visible_population)
@@ -1707,6 +1750,7 @@ def render_landscape(
         *base_detail_x_range,
         *base_detail_y_range,
         problem.mutation_scale,
+        landscape_problem_seed(problem, result.config.seed),
     )
     base_global_data = landscape_frame_data(
         base_global_population, result.history[:1]
@@ -2596,7 +2640,8 @@ def save_experiment(
 
 def run_default_experiment(demo: str = "Phrase") -> None:
     if demo == "3D landscape":
-        problem: PhraseProblem | LandscapeProblem = LandscapeProblem()
+        seed = landscape_seed_for_page()
+        problem: PhraseProblem | LandscapeProblem = make_landscape_problem(seed=seed)
         result_key = "3D landscape"
         target_fitness = landscape_goal_fitness(problem)
         improvement_tolerance = LANDSCAPE_IMPROVEMENT_TOLERANCE
@@ -2635,7 +2680,7 @@ def run_default_experiment(demo: str = "Phrase") -> None:
         max_generations=200,
         stagnation_limit=80,
         target_fitness=target_fitness,
-        seed=landscape_seed_for_page() if demo == "3D landscape" else 112,
+        seed=seed if demo == "3D landscape" else 112,
         improvement_tolerance=improvement_tolerance,
     )
     save_experiment(result_key, problem, config, autoplay=True)
@@ -2716,6 +2761,11 @@ def configure_run(demo: str) -> None:
             step=1,
             key=seed_key,
             persist_state="page",
+            help=(
+                "Rebuilds the terrain and reproduces the same evolutionary run."
+                if demo == "3D landscape"
+                else "Reproduces the same evolutionary run."
+            ),
         )
 
     st.markdown(
@@ -2832,7 +2882,10 @@ def configure_run(demo: str) -> None:
             improvement_tolerance = 0.0
             result_key = "Phrase"
         else:
-            problem = LandscapeProblem(mutation_scale=float(mutation_scale))
+            problem = make_landscape_problem(
+                mutation_scale=float(mutation_scale),
+                seed=int(seed),
+            )
             target_fitness = landscape_goal_fitness(problem)
             improvement_tolerance = LANDSCAPE_IMPROVEMENT_TOLERANCE
             result_key = "3D landscape"
