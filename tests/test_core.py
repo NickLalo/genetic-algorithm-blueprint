@@ -206,4 +206,14 @@ def test_landscape_genomes_stay_in_bounds() -> None:
 def test_landscape_reference_peak_matches_the_benchmark_maximum() -> None:
     problem = LandscapeProblem()
 
-    assert problem.reference_peak_fitness == pytest.approx(1.243035963793206)
+    assert problem.reference_peak_fitness == pytest.approx(1.2426702040765907)
+    assert problem.goal_fitness == pytest.approx(
+        problem.reference_peak_fitness * 0.995
+    )
+
+
+def test_landscape_goal_tolerance_is_validated() -> None:
+    with pytest.raises(ValueError, match="goal_tolerance_percent"):
+        LandscapeProblem(goal_tolerance_percent=-0.1)
+    with pytest.raises(ValueError, match="goal_tolerance_percent"):
+        LandscapeProblem(goal_tolerance_percent=100)

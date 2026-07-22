@@ -271,7 +271,7 @@ def render_how_this_works(on_back: Callable[[], None]) -> None:
         (
             landscape_column,
             "3D landscape",
-            "Each member is an (x, y) point. Its fitness is the surface height, and the goal is to find the highest peak.",
+            "Each member is an (x, y) point. Its fitness is the surface height, and the demo accepts any point within 0.5% of the highest reference peak.",
         ),
         (
             controls_column,

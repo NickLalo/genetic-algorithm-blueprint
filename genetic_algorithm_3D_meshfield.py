@@ -13,7 +13,7 @@ if __name__ == "__main__":
         population_size=120,
         max_generations=200,
         stagnation_limit=80,
-        target_fitness=problem.reference_peak_fitness - 1e-5,
+        target_fitness=problem.goal_fitness,
         improvement_tolerance=1e-6,
         seed=112,
     )

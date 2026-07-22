@@ -79,7 +79,6 @@ LANDSCAPE_COLORSCALE = [
     [1.0, CORAL],
 ]
 LANDSCAPE_DYNAMIC_TRACE_INDICES = (1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13)
-LANDSCAPE_TARGET_TOLERANCE = 1e-5
 LANDSCAPE_IMPROVEMENT_TOLERANCE = 1e-6
 LANDSCAPE_SEED_UPPER_BOUND = 2**31
 LANDSCAPE_PAGE_SEED_KEY = "landscape_page_seed"
@@ -495,7 +494,7 @@ st.markdown(
         height: 282px;
     }
 
-    .chart-axis, .chart-tick, .chart-reference {
+    .chart-axis, .chart-tick, .chart-reference, .chart-goal {
         fill: var(--ink);
         font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     }
@@ -510,6 +509,13 @@ st.markdown(
     .chart-tick { font-size: 10px; }
 
     .chart-reference {
+        font-size: 9px;
+        font-weight: 850;
+        letter-spacing: .05em;
+    }
+
+    .chart-goal {
+        fill: #3f6658;
         font-size: 9px;
         font-weight: 850;
         letter-spacing: .05em;
@@ -1317,6 +1323,8 @@ def compact_fitness_chart(
         f'transform="rotate(-90 12 {(plot_top + plot_bottom) / 2})">Fitness</text>'
     )
     reference_markup = ""
+    goal_band_markup = ""
+    reference_aria = ""
     if reference_fitness is not None:
         reference_y = y_position(reference_fitness)
         reference_label_y = max(plot_top + 2, reference_y - 5)
@@ -1328,6 +1336,28 @@ def compact_fitness_chart(
             f'y="{reference_label_y:.1f}" text-anchor="end">'
             f"REFERENCE PEAK {reference_fitness:.4f}</text>"
         )
+        target_fitness = result.config.target_fitness
+        if target_fitness is not None and target_fitness < reference_fitness:
+            goal_y = y_position(target_fitness)
+            goal_percentage = 100 * target_fitness / reference_fitness
+            goal_label = f"{goal_percentage:.2f}".rstrip("0").rstrip(".")
+            band_y = min(reference_y, goal_y)
+            band_height = max(1.0, abs(goal_y - reference_y))
+            goal_band_markup = (
+                f'<rect x="{plot_left}" y="{band_y:.1f}" '
+                f'width="{plot_right - plot_left}" height="{band_height:.1f}" '
+                f'fill="{MINT}" opacity="0.28">'
+                f"<title>Accepted peak range: {goal_label}% or better</title></rect>"
+                f'<line x1="{plot_left}" y1="{goal_y:.1f}" '
+                f'x2="{plot_right}" y2="{goal_y:.1f}" stroke="#3f6658" '
+                'stroke-width="1.5" stroke-dasharray="3 3" />'
+                f'<text class="chart-goal" x="{plot_right - 8}" '
+                f'y="{min(plot_bottom - 3, goal_y + 12):.1f}" text-anchor="end">'
+                f"GOAL ≥ {goal_label}% OF PEAK</text>"
+            )
+            reference_aria = (
+                f"; the shaded band accepts {goal_label}% of the peak or better"
+            )
     return (
         f'<div class="fitness-panel{workspace_class}">'
         '<div class="fitness-legend"><span>Fitness history</span>'
@@ -1338,8 +1368,8 @@ def compact_fitness_chart(
         "exploration included</span></div>"
         f'<svg viewBox="0 0 {width} {height}" preserveAspectRatio="xMidYMid meet" '
         'role="img" aria-label="Best and population-average fitness through the visible '
-        'generation; the dashed line marks the reference peak">'
-        f"{grid_lines}{axes}{reference_markup}"
+        f'generation; the dashed line marks the reference peak{reference_aria}">'
+        f"{goal_band_markup}{grid_lines}{axes}{reference_markup}"
         f'<polyline points="{average_points}" fill="none" stroke="{BLUE}" '
         'stroke-width="3" vector-effect="non-scaling-stroke" />'
         f'<polyline points="{best_points}" fill="none" stroke="{CORAL}" '
@@ -2543,9 +2573,7 @@ def run_default_experiment(demo: str = "Phrase") -> None:
     if demo == "3D landscape":
         problem: PhraseProblem | LandscapeProblem = LandscapeProblem()
         result_key = "3D landscape"
-        target_fitness = (
-            problem.reference_peak_fitness - LANDSCAPE_TARGET_TOLERANCE
-        )
+        target_fitness = problem.goal_fitness
         improvement_tolerance = LANDSCAPE_IMPROVEMENT_TOLERANCE
     else:
         problem = PhraseProblem()
@@ -2744,9 +2772,7 @@ def configure_run(demo: str) -> None:
             result_key = "Phrase"
         else:
             problem = LandscapeProblem(mutation_scale=float(mutation_scale))
-            target_fitness = (
-                problem.reference_peak_fitness - LANDSCAPE_TARGET_TOLERANCE
-            )
+            target_fitness = problem.goal_fitness
             improvement_tolerance = LANDSCAPE_IMPROVEMENT_TOLERANCE
             result_key = "3D landscape"
 

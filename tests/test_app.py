@@ -377,10 +377,11 @@ def test_landscape_ui_run_has_no_exceptions() -> None:
     )
     app = open_configuration(app)
     page_seed = app.session_state["landscape_page_seed"]
-    assert (
-        next(item for item in app.number_input if item.label == "Random seed").value
-        == page_seed
+    seed_input = next(
+        item for item in app.number_input if item.label == "Random seed"
     )
+    assert seed_input.value == page_seed
+    seed_input.set_value(112).run()
     app = run_evolution(app)
 
     assert not list(app.exception)
@@ -391,18 +392,20 @@ def test_landscape_ui_run_has_no_exceptions() -> None:
     assert (
         app.session_state["experiment"][1].reference_peak_fitness
         - result.history[-1].best_fitness
-        <= 1e-5
+        <= app.session_state["experiment"][1].reference_peak_fitness * 0.005
     )
     assert result.config.improvement_tolerance == 1e-6
-    assert result.config.seed == page_seed
+    assert result.config.seed == 112
     assert result.config.target_fitness == pytest.approx(
-        app.session_state["experiment"][1].reference_peak_fitness - 1e-5
+        app.session_state["experiment"][1].goal_fitness
     )
     assert f"{result.history[0].best_fitness:.4f}" in measurement_markup(app)
     fitness_markup = next(
         block.value for block in app.markdown if 'class="fitness-panel' in block.value
     )
-    assert "REFERENCE PEAK 1.2430" in fitness_markup
+    assert "REFERENCE PEAK 1.2427" in fitness_markup
+    assert "GOAL ≥ 99.5% OF PEAK" in fitness_markup
+    assert "Accepted peak range: 99.5% or better" in fitness_markup
     assert "exploration included" in fitness_markup
 
     next(

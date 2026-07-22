@@ -7,7 +7,7 @@ problem = LandscapeProblem()
 config = EvolutionConfig(
     max_generations=150,
     stagnation_limit=60,
-    target_fitness=problem.reference_peak_fitness - 1e-5,
+    target_fitness=problem.goal_fitness,
     improvement_tolerance=1e-6,
     seed=112,
 )

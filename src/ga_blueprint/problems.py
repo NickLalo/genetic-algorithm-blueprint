@@ -73,12 +73,15 @@ class LandscapeProblem:
     lower_bound: float = -5.0
     upper_bound: float = 5.0
     mutation_scale: float = 0.55
+    goal_tolerance_percent: float = 0.5
 
     def __post_init__(self) -> None:
         if self.lower_bound >= self.upper_bound:
             raise ValueError("lower_bound must be less than upper_bound")
         if self.mutation_scale <= 0:
             raise ValueError("mutation_scale must be positive")
+        if not 0 <= self.goal_tolerance_percent < 100:
+            raise ValueError("goal_tolerance_percent must be between 0 and 100")
 
     @property
     def name(self) -> str:
@@ -87,7 +90,12 @@ class LandscapeProblem:
     @property
     def reference_peak_fitness(self) -> float:
         """Numerically verified peak of the unconstrained benchmark landscape."""
-        return self.fitness((2.63041946, 2.13956663))
+        return self.fitness((2.63766655, 2.14350758))
+
+    @property
+    def goal_fitness(self) -> float:
+        """Fitness accepted as reaching the peak for this visual demonstration."""
+        return self.reference_peak_fitness * (1 - self.goal_tolerance_percent / 100)
 
     def create_genome(self, rng: random.Random) -> Point:
         return (
@@ -100,7 +108,7 @@ class LandscapeProblem:
         # One narrow global peak and several attractive local peaks make the
         # random-newcomer part of the original strategy useful.
         peaks = (
-            (2.65, 2.15, 1.35, 0.58),
+            (2.65, 2.15, 1.35, 0.46),
             (-2.45, -1.75, 1.02, 1.05),
             (-1.65, 2.75, 0.82, 0.78),
             (2.60, -2.85, 0.68, 1.15),

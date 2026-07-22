@@ -31,7 +31,7 @@ def main() -> None:
         improvement_tolerance = 0.0
     else:
         problem = LandscapeProblem()
-        target_fitness = problem.reference_peak_fitness - 1e-5
+        target_fitness = problem.goal_fitness
         improvement_tolerance = 1e-6
 
     config = EvolutionConfig(
