@@ -80,6 +80,7 @@ LANDSCAPE_COLORSCALE = [
 ]
 LANDSCAPE_DYNAMIC_TRACE_INDICES = (1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13)
 LANDSCAPE_IMPROVEMENT_TOLERANCE = 1e-6
+LANDSCAPE_GOAL_TOLERANCE_PERCENT = 0.5
 LANDSCAPE_SEED_UPPER_BOUND = 2**31
 LANDSCAPE_PAGE_SEED_KEY = "landscape_page_seed"
 
@@ -97,6 +98,18 @@ def landscape_seed_for_page() -> int:
             LANDSCAPE_SEED_UPPER_BOUND
         )
     return int(st.session_state[LANDSCAPE_PAGE_SEED_KEY])
+
+
+def landscape_goal_fitness(problem: LandscapeProblem) -> float:
+    """Compute the relative goal even if Streamlit cached an older problem class."""
+    tolerance_percent = float(
+        getattr(
+            problem,
+            "goal_tolerance_percent",
+            LANDSCAPE_GOAL_TOLERANCE_PERCENT,
+        )
+    )
+    return problem.reference_peak_fitness * (1 - tolerance_percent / 100)
 
 
 st.set_page_config(
@@ -2573,7 +2586,7 @@ def run_default_experiment(demo: str = "Phrase") -> None:
     if demo == "3D landscape":
         problem: PhraseProblem | LandscapeProblem = LandscapeProblem()
         result_key = "3D landscape"
-        target_fitness = problem.goal_fitness
+        target_fitness = landscape_goal_fitness(problem)
         improvement_tolerance = LANDSCAPE_IMPROVEMENT_TOLERANCE
     else:
         problem = PhraseProblem()
@@ -2772,7 +2785,7 @@ def configure_run(demo: str) -> None:
             result_key = "Phrase"
         else:
             problem = LandscapeProblem(mutation_scale=float(mutation_scale))
-            target_fitness = problem.goal_fitness
+            target_fitness = landscape_goal_fitness(problem)
             improvement_tolerance = LANDSCAPE_IMPROVEMENT_TOLERANCE
             result_key = "3D landscape"
 

@@ -4,6 +4,8 @@ from unittest.mock import patch
 import pytest
 from streamlit.testing.v1 import AppTest
 
+import ga_blueprint
+
 
 def open_configuration(app: AppTest) -> AppTest:
     app = (
@@ -435,6 +437,33 @@ def test_landscape_seed_is_random_per_page_and_stable_across_reruns() -> None:
     assert first_seed == 314159
     assert first_page.session_state["landscape_page_seed"] == first_seed
     assert second_seed == 271828
+
+
+def test_landscape_run_supports_a_hot_reloaded_legacy_problem_class() -> None:
+    current_problem_class = ga_blueprint.LandscapeProblem
+
+    class LegacyLandscapeProblem:
+        """Proxy the previous class shape, which had no relative-goal properties."""
+
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            self._problem = current_problem_class(*args, **kwargs)
+
+        def __getattr__(self, name: str) -> object:
+            if name in {"goal_fitness", "goal_tolerance_percent"}:
+                raise AttributeError(name)
+            return getattr(self._problem, name)
+
+    with patch.object(ga_blueprint, "LandscapeProblem", LegacyLandscapeProblem):
+        app = AppTest.from_file("app.py", default_timeout=20).run()
+        app.radio[0].set_value("3D landscape").run()
+        next(button for button in app.button if button.key == "quick_start").click().run()
+
+    assert not list(app.exception)
+    problem = app.session_state["experiment"][1]
+    result = app.session_state["experiment"][2]
+    assert result.config.target_fitness == pytest.approx(
+        problem.reference_peak_fitness * 0.995
+    )
 
 
 def test_switching_from_phrase_starts_a_stable_landscape_run() -> None:
