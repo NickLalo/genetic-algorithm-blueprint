@@ -67,10 +67,28 @@ def test_phrase_ui_run_has_no_exceptions() -> None:
         slider
         for slider in app.slider
         if slider.label
-        in {"Survive", "Crossover", "Mutation", "Random newcomers"}
+        in {
+            "Survive percentage",
+            "Crossover percentage",
+            "Mutation percentage",
+            "Random newcomers percentage",
+        }
     ]
     assert len(mix_sliders) == 4
     assert all(slider.proto.format == "%d%%" for slider in mix_sliders)
+    slider_help = {slider.label: slider.proto.help for slider in mix_sliders}
+    assert "highest-fitness members unchanged" in slider_help["Survive percentage"]
+    assert "combining genes from two surviving parents" in slider_help[
+        "Crossover percentage"
+    ]
+    assert "escape local peaks" in slider_help["Mutation percentage"]
+    assert "entirely new random members" in slider_help[
+        "Random newcomers percentage"
+    ]
+    assert all(
+        "Hold Shift and scroll to adjust by 5%." in help_text
+        for help_text in slider_help.values()
+    )
     assert any(
         "Next generation mix / percentages" in block.value
         for block in app.markdown
@@ -308,30 +326,40 @@ def test_shift_wheel_controls_adjust_mix_sliders_and_respect_bounds() -> None:
     app = AppTest.from_file("app.py", default_timeout=20).run()
     app = open_configuration(app)
 
-    survive = next(slider for slider in app.slider if slider.label == "Survive")
+    survive = next(
+        slider for slider in app.slider if slider.label == "Survive percentage"
+    )
     assert survive.value == 40
     app = next(
         button
         for button in app.button
         if button.key == "configured_survive_wheel_increment"
     ).click().run()
-    assert next(slider for slider in app.slider if slider.label == "Survive").value == 45
+    assert next(
+        slider for slider in app.slider if slider.label == "Survive percentage"
+    ).value == 45
 
     app = next(
         button
         for button in app.button
         if button.key == "configured_survive_wheel_decrement"
     ).click().run()
-    survive = next(slider for slider in app.slider if slider.label == "Survive")
+    survive = next(
+        slider for slider in app.slider if slider.label == "Survive percentage"
+    )
     survive.set_value(5).run()
     app = next(
         button
         for button in app.button
         if button.key == "configured_survive_wheel_decrement"
     ).click().run()
-    assert next(slider for slider in app.slider if slider.label == "Survive").value == 5
+    assert next(
+        slider for slider in app.slider if slider.label == "Survive percentage"
+    ).value == 5
 
-    crossover = next(slider for slider in app.slider if slider.label == "Crossover")
+    crossover = next(
+        slider for slider in app.slider if slider.label == "Crossover percentage"
+    )
     crossover.set_value(90).run()
     app = next(
         button
@@ -339,7 +367,11 @@ def test_shift_wheel_controls_adjust_mix_sliders_and_respect_bounds() -> None:
         if button.key == "configured_crossover_wheel_increment"
     ).click().run()
     assert (
-        next(slider for slider in app.slider if slider.label == "Crossover").value
+        next(
+            slider
+            for slider in app.slider
+            if slider.label == "Crossover percentage"
+        ).value
         == 90
     )
 
@@ -392,12 +424,18 @@ def test_landscape_ui_run_has_no_exceptions() -> None:
     assert {
         slider.label: slider.value
         for slider in app.slider
-        if slider.label in {"Survive", "Crossover", "Mutation", "Random newcomers"}
+        if slider.label
+        in {
+            "Survive percentage",
+            "Crossover percentage",
+            "Mutation percentage",
+            "Random newcomers percentage",
+        }
     } == {
-        "Survive": 20,
-        "Crossover": 20,
-        "Mutation": 30,
-        "Random newcomers": 30,
+        "Survive percentage": 20,
+        "Crossover percentage": 20,
+        "Mutation percentage": 30,
+        "Random newcomers percentage": 30,
     }
     seed_input.set_value(112).run()
     app = run_evolution(app)

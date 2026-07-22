@@ -2784,7 +2784,7 @@ def configure_run(demo: str) -> None:
     mix_columns = st.columns(4, gap="medium")
     with mix_columns[0]:
         survive = st.slider(
-            "Survive",
+            "Survive percentage",
             5,
             90,
             LANDSCAPE_DEFAULT_SURVIVE_PERCENT
@@ -2794,11 +2794,16 @@ def configure_run(demo: str) -> None:
             format="%d%%",
             key="configured_survive",
             persist_state="page",
-            help="Hold Shift and scroll to adjust by 5%.",
+            help=(
+                "Copies this share of the highest-fitness members unchanged "
+                "into the next generation. More survival preserves strong "
+                "solutions but leaves less room for variety. Hold Shift and "
+                "scroll to adjust by 5%."
+            ),
         )
     with mix_columns[1]:
         crossover = st.slider(
-            "Crossover",
+            "Crossover percentage",
             0,
             90,
             LANDSCAPE_DEFAULT_CROSSOVER_PERCENT
@@ -2808,11 +2813,16 @@ def configure_run(demo: str) -> None:
             format="%d%%",
             key="configured_crossover",
             persist_state="page",
-            help="Hold Shift and scroll to adjust by 5%.",
+            help=(
+                "Creates this share by combining genes from two surviving "
+                "parents. More crossover explores new combinations of traits "
+                "that already performed well. Hold Shift and scroll to adjust "
+                "by 5%."
+            ),
         )
     with mix_columns[2]:
         mutation = st.slider(
-            "Mutation",
+            "Mutation percentage",
             0,
             90,
             LANDSCAPE_DEFAULT_MUTATION_PERCENT
@@ -2822,11 +2832,16 @@ def configure_run(demo: str) -> None:
             format="%d%%",
             key="configured_mutation",
             persist_state="page",
-            help="Hold Shift and scroll to adjust by 5%.",
+            help=(
+                "Creates this share by making a small random change to a "
+                "surviving member. More mutation can escape local peaks, but "
+                "may also disrupt good solutions. Hold Shift and scroll to "
+                "adjust by 5%."
+            ),
         )
     with mix_columns[3]:
         random_new = st.slider(
-            "Random newcomers",
+            "Random newcomers percentage",
             0,
             90,
             LANDSCAPE_DEFAULT_RANDOM_PERCENT
@@ -2836,7 +2851,12 @@ def configure_run(demo: str) -> None:
             format="%d%%",
             key="configured_random_new",
             persist_state="page",
-            help="Hold Shift and scroll to adjust by 5%.",
+            help=(
+                "Creates this share as entirely new random members. More "
+                "newcomers explore distant parts of the search space, but "
+                "usually lower the population's average fitness. Hold Shift "
+                "and scroll to adjust by 5%."
+            ),
         )
 
     for slider_key, label, minimum, maximum in GENERATION_MIX_SLIDERS:
