@@ -69,6 +69,11 @@ GENERATION_MIX_SLIDERS = (
     ("configured_random_new", "Random newcomers", 0, 90),
 )
 GENERATION_MIX_STEP = 5
+LANDSCAPE_DEFAULT_POPULATION_SIZE = 40
+LANDSCAPE_DEFAULT_SURVIVE_PERCENT = 30
+LANDSCAPE_DEFAULT_CROSSOVER_PERCENT = 10
+LANDSCAPE_DEFAULT_MUTATION_PERCENT = 20
+LANDSCAPE_DEFAULT_RANDOM_PERCENT = 40
 # Preserve the cadence previously reached at 1.75× as the new 1× Normal.
 NORMAL_PLAYBACK_DELAY_SECONDS = 0.48 / 1.75
 LANDSCAPE_COLORSCALE = [
@@ -1933,7 +1938,9 @@ def install_mix_slider_wheel_controls() -> None:
                 const control = controls.find((item) => target.closest(item.slider));
                 if (!control) return;
                 const slider = target.closest(control.slider);
-                const thumb = slider && slider.querySelector('[role="slider"]');
+                const thumb = slider && slider.querySelector(
+                    'input[type="range"], [role="slider"]'
+                );
                 if (!thumb || thumb.getAttribute("aria-disabled") === "true") return;
                 const wheelDelta = event.deltaY || event.deltaX;
                 if (!wheelDelta) return;
@@ -2347,7 +2354,12 @@ def render_experiment(
     if generation >= result.generations and st.session_state[playing_key]:
         st.session_state[playing_key] = False
 
-    population_scope = st.session_state.get(population_scope_key, "Top performers")
+    default_population_scope = (
+        "All members" if result_key == "3D landscape" else "Top performers"
+    )
+    population_scope = st.session_state.get(
+        population_scope_key, default_population_scope
+    )
     visible_count = (
         int(st.session_state.get(top_x_key, min(12, result.config.population_size)))
         if population_scope == "Top performers"
@@ -2466,7 +2478,7 @@ def render_experiment(
                     population_scope = st.segmented_control(
                         "Population",
                         ("All members", "Top performers"),
-                        default="Top performers",
+                        default=default_population_scope,
                         required=True,
                         key=population_scope_key,
                         label_visibility="collapsed",
@@ -2595,7 +2607,31 @@ def run_default_experiment(demo: str = "Phrase") -> None:
         improvement_tolerance = 0.0
 
     config = EvolutionConfig(
-        population_size=120,
+        population_size=(
+            LANDSCAPE_DEFAULT_POPULATION_SIZE
+            if demo == "3D landscape"
+            else 120
+        ),
+        survive_percent=(
+            LANDSCAPE_DEFAULT_SURVIVE_PERCENT
+            if demo == "3D landscape"
+            else 40
+        ),
+        crossover_percent=(
+            LANDSCAPE_DEFAULT_CROSSOVER_PERCENT
+            if demo == "3D landscape"
+            else 10
+        ),
+        mutation_percent=(
+            LANDSCAPE_DEFAULT_MUTATION_PERCENT
+            if demo == "3D landscape"
+            else 40
+        ),
+        random_percent=(
+            LANDSCAPE_DEFAULT_RANDOM_PERCENT
+            if demo == "3D landscape"
+            else 10
+        ),
         max_generations=200,
         stagnation_limit=80,
         target_fitness=target_fitness,
@@ -2636,7 +2672,11 @@ def configure_run(demo: str) -> None:
             "Population",
             min_value=20,
             max_value=500,
-            value=120,
+            value=(
+                LANDSCAPE_DEFAULT_POPULATION_SIZE
+                if demo == "3D landscape"
+                else 120
+            ),
             step=10,
             key="configured_population_size",
             persist_state="page",
@@ -2689,7 +2729,9 @@ def configure_run(demo: str) -> None:
             "Survive",
             5,
             90,
-            40,
+            LANDSCAPE_DEFAULT_SURVIVE_PERCENT
+            if demo == "3D landscape"
+            else 40,
             5,
             format="%d%%",
             key="configured_survive",
@@ -2701,7 +2743,9 @@ def configure_run(demo: str) -> None:
             "Crossover",
             0,
             90,
-            10,
+            LANDSCAPE_DEFAULT_CROSSOVER_PERCENT
+            if demo == "3D landscape"
+            else 10,
             5,
             format="%d%%",
             key="configured_crossover",
@@ -2713,7 +2757,9 @@ def configure_run(demo: str) -> None:
             "Mutation",
             0,
             90,
-            40,
+            LANDSCAPE_DEFAULT_MUTATION_PERCENT
+            if demo == "3D landscape"
+            else 40,
             5,
             format="%d%%",
             key="configured_mutation",
@@ -2725,7 +2771,9 @@ def configure_run(demo: str) -> None:
             "Random newcomers",
             0,
             90,
-            10,
+            LANDSCAPE_DEFAULT_RANDOM_PERCENT
+            if demo == "3D landscape"
+            else 10,
             5,
             format="%d%%",
             key="configured_random_new",

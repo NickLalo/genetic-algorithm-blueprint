@@ -355,6 +355,7 @@ def test_shift_wheel_controls_adjust_mix_sliders_and_respect_bounds() -> None:
     assert "control.decrement" in wheel_script
     assert "passive: false" in wheel_script
     assert "[data-testid='stSlider']" in wheel_script
+    assert "input[type=\"range\"]" in wheel_script
     for key in (
         "configured_survive",
         "configured_crossover",
@@ -383,6 +384,20 @@ def test_landscape_ui_run_has_no_exceptions() -> None:
         item for item in app.number_input if item.label == "Random seed"
     )
     assert seed_input.value == page_seed
+    assert (
+        next(item for item in app.number_input if item.label == "Population").value
+        == 40
+    )
+    assert {
+        slider.label: slider.value
+        for slider in app.slider
+        if slider.label in {"Survive", "Crossover", "Mutation", "Random newcomers"}
+    } == {
+        "Survive": 30,
+        "Crossover": 10,
+        "Mutation": 20,
+        "Random newcomers": 40,
+    }
     seed_input.set_value(112).run()
     app = run_evolution(app)
 
@@ -410,12 +425,22 @@ def test_landscape_ui_run_has_no_exceptions() -> None:
     assert "Accepted peak range: 99.5% or better" in fitness_markup
     assert "exploration included" in fitness_markup
 
+    population_control = next(
+        group for group in app.get("button_group") if group.label == "Population"
+    )
+    assert population_control.value == "All members"
+    assert measurement_attribute(app, "members") == "40 / 40"
+    assert next(
+        slider for slider in app.slider if slider.label == "Top X performers"
+    ).disabled
+
+    population_control.set_value("Top performers").run()
     next(
         slider for slider in app.slider if slider.label == "Top X performers"
     ).set_value(9).run()
 
     assert not list(app.exception)
-    assert measurement_attribute(app, "members") == "9 / 120"
+    assert measurement_attribute(app, "members") == "9 / 40"
 
 
 def test_landscape_seed_is_random_per_page_and_stable_across_reruns() -> None:
@@ -476,6 +501,10 @@ def test_switching_from_phrase_starts_a_stable_landscape_run() -> None:
     assert not list(app.exception)
     assert app.session_state["experiment"][0] == "3D landscape"
     assert app.session_state["run_serial"] == phrase_run_serial + 1
+    result = app.session_state["experiment"][2]
+    assert result.config.population_size == 40
+    assert result.config.percentages == (30, 10, 20, 40)
+    assert measurement_attribute(app, "members") == "40 / 40"
     assert measurement_attribute(app, "generation").startswith("0 /")
     assert any(button.label == "Ⅱ Pause" for button in app.button)
     field_plot = app.get("plotly_chart")[0]
