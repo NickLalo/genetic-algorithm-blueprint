@@ -62,6 +62,13 @@ PLOTLY_ORIGIN_SYMBOLS = {
 }
 LANDSCAPE_ORIGIN_COLORS = {**ORIGIN_COLORS, "initial": YELLOW}
 PLAYBACK_SPEEDS = tuple(step / 4 for step in range(1, 13))
+GENERATION_MIX_SLIDERS = (
+    ("configured_survive", "Survive", 5, 90),
+    ("configured_crossover", "Crossover", 0, 90),
+    ("configured_mutation", "Mutation", 0, 90),
+    ("configured_random_new", "Random newcomers", 0, 90),
+)
+GENERATION_MIX_STEP = 5
 # Preserve the cadence previously reached at 1.75× as the new 1× Normal.
 NORMAL_PLAYBACK_DELAY_SECONDS = 0.48 / 1.75
 LANDSCAPE_COLORSCALE = [
@@ -554,6 +561,10 @@ st.markdown(
     div[class*="_auto_advance"] { display: none !important; }
 
     div[class*="st-key-playback_"][class*="_reset_top_x"] {
+        display: none !important;
+    }
+
+    div[class*="st-key-configured_"][class*="_wheel_"] {
         display: none !important;
     }
 
@@ -1838,6 +1849,69 @@ def reset_top_performers(top_x_key: str, default_top_x: int) -> None:
     st.session_state[top_x_key] = default_top_x
 
 
+def adjust_percentage_slider(
+    slider_key: str,
+    delta: int,
+    minimum: int,
+    maximum: int,
+) -> None:
+    current = int(st.session_state.get(slider_key, minimum))
+    st.session_state[slider_key] = min(maximum, max(minimum, current + delta))
+
+
+def install_mix_slider_wheel_controls() -> None:
+    controls = [
+        {
+            "slider": f".st-key-{slider_key} [data-testid='stSlider']",
+            "decrement": f".st-key-{slider_key}_wheel_decrement button",
+            "increment": f".st-key-{slider_key}_wheel_increment button",
+        }
+        for slider_key, _, _, _ in GENERATION_MIX_SLIDERS
+    ]
+    st.html(
+        f"""
+        <script>
+        (() => {{
+            const host = window;
+            const doc = document;
+            const wheelOptions = {{capture: true, passive: false}};
+            if (host.__gaMixSliderWheelHandler) {{
+                doc.removeEventListener(
+                    "wheel", host.__gaMixSliderWheelHandler, wheelOptions
+                );
+            }}
+            const controls = {json.dumps(controls, separators=(",", ":"))};
+            const handler = (event) => {{
+                if (
+                    !event.shiftKey || event.ctrlKey || event.metaKey || event.altKey
+                ) return;
+                const target = event.target;
+                if (!target || typeof target.closest !== "function") return;
+                const control = controls.find((item) => target.closest(item.slider));
+                if (!control) return;
+                const slider = target.closest(control.slider);
+                const thumb = slider && slider.querySelector('[role="slider"]');
+                if (!thumb || thumb.getAttribute("aria-disabled") === "true") return;
+                const wheelDelta = event.deltaY || event.deltaX;
+                if (!wheelDelta) return;
+                const buttonSelector = wheelDelta < 0
+                    ? control.increment
+                    : control.decrement;
+                const button = doc.querySelector(buttonSelector);
+                if (!button || button.disabled) return;
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                button.click();
+            }};
+            host.__gaMixSliderWheelHandler = handler;
+            doc.addEventListener("wheel", handler, wheelOptions);
+        }})();
+        </script>
+        """,
+        unsafe_allow_javascript=True,
+    )
+
+
 def install_control_shortcuts(top_x_key: str, reset_top_x_key: str) -> None:
     st.html(
         r"""
@@ -2564,7 +2638,8 @@ def configure_run(demo: str) -> None:
         )
 
     st.markdown(
-        '<div class="section-label">Next generation mix / percentages</div>',
+        '<div class="section-label">Next generation mix / percentages · '
+        'Shift + scroll to adjust</div>',
         unsafe_allow_html=True,
     )
     mix_columns = st.columns(4, gap="medium")
@@ -2578,6 +2653,7 @@ def configure_run(demo: str) -> None:
             format="%d%%",
             key="configured_survive",
             persist_state="page",
+            help="Hold Shift and scroll to adjust by 5%.",
         )
     with mix_columns[1]:
         crossover = st.slider(
@@ -2589,6 +2665,7 @@ def configure_run(demo: str) -> None:
             format="%d%%",
             key="configured_crossover",
             persist_state="page",
+            help="Hold Shift and scroll to adjust by 5%.",
         )
     with mix_columns[2]:
         mutation = st.slider(
@@ -2600,6 +2677,7 @@ def configure_run(demo: str) -> None:
             format="%d%%",
             key="configured_mutation",
             persist_state="page",
+            help="Hold Shift and scroll to adjust by 5%.",
         )
     with mix_columns[3]:
         random_new = st.slider(
@@ -2611,7 +2689,23 @@ def configure_run(demo: str) -> None:
             format="%d%%",
             key="configured_random_new",
             persist_state="page",
+            help="Hold Shift and scroll to adjust by 5%.",
         )
+
+    for slider_key, label, minimum, maximum in GENERATION_MIX_SLIDERS:
+        st.button(
+            f"Decrease {label} percentage",
+            key=f"{slider_key}_wheel_decrement",
+            on_click=adjust_percentage_slider,
+            args=(slider_key, -GENERATION_MIX_STEP, minimum, maximum),
+        )
+        st.button(
+            f"Increase {label} percentage",
+            key=f"{slider_key}_wheel_increment",
+            on_click=adjust_percentage_slider,
+            args=(slider_key, GENERATION_MIX_STEP, minimum, maximum),
+        )
+    install_mix_slider_wheel_controls()
 
     percentage_total = survive + crossover + mutation + random_new
     submit_column, status_column, autoplay_column = st.columns(

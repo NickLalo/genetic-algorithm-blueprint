@@ -302,6 +302,70 @@ def test_phrase_ui_handles_a_run_that_finishes_at_generation_zero() -> None:
     assert next(button for button in app.button if button.label == "▶ Play").disabled
 
 
+def test_shift_wheel_controls_adjust_mix_sliders_and_respect_bounds() -> None:
+    app = AppTest.from_file("app.py", default_timeout=20).run()
+    app = open_configuration(app)
+
+    survive = next(slider for slider in app.slider if slider.label == "Survive")
+    assert survive.value == 40
+    app = next(
+        button
+        for button in app.button
+        if button.key == "configured_survive_wheel_increment"
+    ).click().run()
+    assert next(slider for slider in app.slider if slider.label == "Survive").value == 45
+
+    app = next(
+        button
+        for button in app.button
+        if button.key == "configured_survive_wheel_decrement"
+    ).click().run()
+    survive = next(slider for slider in app.slider if slider.label == "Survive")
+    survive.set_value(5).run()
+    app = next(
+        button
+        for button in app.button
+        if button.key == "configured_survive_wheel_decrement"
+    ).click().run()
+    assert next(slider for slider in app.slider if slider.label == "Survive").value == 5
+
+    crossover = next(slider for slider in app.slider if slider.label == "Crossover")
+    crossover.set_value(90).run()
+    app = next(
+        button
+        for button in app.button
+        if button.key == "configured_crossover_wheel_increment"
+    ).click().run()
+    assert (
+        next(slider for slider in app.slider if slider.label == "Crossover").value
+        == 90
+    )
+
+    wheel_script = next(
+        element.proto.body
+        for element in app.get("html")
+        if "__gaMixSliderWheelHandler" in element.proto.body
+    )
+    assert "!event.shiftKey" in wheel_script
+    assert "event.deltaY || event.deltaX" in wheel_script
+    assert "wheelDelta < 0" in wheel_script
+    assert "control.increment" in wheel_script
+    assert "control.decrement" in wheel_script
+    assert "passive: false" in wheel_script
+    assert "[data-testid='stSlider']" in wheel_script
+    for key in (
+        "configured_survive",
+        "configured_crossover",
+        "configured_mutation",
+        "configured_random_new",
+    ):
+        assert f".st-key-{key} [data-testid='stSlider']" in wheel_script
+        assert f".st-key-{key}_wheel_decrement button" in wheel_script
+        assert f".st-key-{key}_wheel_increment button" in wheel_script
+
+    assert not list(app.exception)
+
+
 def test_landscape_ui_run_has_no_exceptions() -> None:
     app = AppTest.from_file("app.py", default_timeout=20).run()
 
