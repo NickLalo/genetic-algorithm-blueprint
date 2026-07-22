@@ -2564,7 +2564,7 @@ def configure_run(demo: str) -> None:
         )
 
     st.markdown(
-        '<div class="section-label">Next generation mix</div>',
+        '<div class="section-label">Next generation mix / percentages</div>',
         unsafe_allow_html=True,
     )
     mix_columns = st.columns(4, gap="medium")
@@ -2575,6 +2575,7 @@ def configure_run(demo: str) -> None:
             90,
             40,
             5,
+            format="%d%%",
             key="configured_survive",
             persist_state="page",
         )
@@ -2585,6 +2586,7 @@ def configure_run(demo: str) -> None:
             90,
             10,
             5,
+            format="%d%%",
             key="configured_crossover",
             persist_state="page",
         )
@@ -2595,6 +2597,7 @@ def configure_run(demo: str) -> None:
             90,
             40,
             5,
+            format="%d%%",
             key="configured_mutation",
             persist_state="page",
         )
@@ -2605,6 +2608,7 @@ def configure_run(demo: str) -> None:
             90,
             10,
             5,
+            format="%d%%",
             key="configured_random_new",
             persist_state="page",
         )

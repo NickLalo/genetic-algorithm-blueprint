@@ -61,6 +61,18 @@ def test_phrase_ui_run_has_no_exceptions() -> None:
         == ":material/keyboard_arrow_up:"
     )
     assert app.text_input[0].value == "Genetic Algorithm"
+    mix_sliders = [
+        slider
+        for slider in app.slider
+        if slider.label
+        in {"Survive", "Crossover", "Mutation", "Random newcomers"}
+    ]
+    assert len(mix_sliders) == 4
+    assert all(slider.proto.format == "%d%%" for slider in mix_sliders)
+    assert any(
+        "Next generation mix / percentages" in block.value
+        for block in app.markdown
+    )
     assert (
         next(item for item in app.number_input if item.label == "Random seed").value
         == 112
