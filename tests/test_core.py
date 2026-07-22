@@ -240,7 +240,7 @@ def test_seeded_landscape_has_curved_spur_ridges_and_local_summits() -> None:
     problem = LandscapeProblem(seed=112)
 
     assert len(problem._ridges) == 12
-    assert len(problem._peaks) == 11
+    assert len(problem._peaks) == 17
     assert all(ridge[3] > ridge[4] for ridge in problem._ridges)
 
 

@@ -110,7 +110,7 @@ class LandscapeProblem:
             (
                 *global_center,
                 global_amplitude,
-                rng.uniform(0.040, 0.052) * span,
+                rng.uniform(0.044, 0.056) * span,
             )
         ]
         minimum_global_distance = 0.28 * span
@@ -187,14 +187,14 @@ class LandscapeProblem:
                     (
                         (
                             *first_center,
-                            global_amplitude * rng.uniform(0.07, 0.12),
+                            global_amplitude * rng.uniform(0.09, 0.15),
                             segment_length * rng.uniform(0.68, 0.86),
                             across_width,
                             angle,
                         ),
                         (
                             *second_center,
-                            global_amplitude * rng.uniform(0.06, 0.11),
+                            global_amplitude * rng.uniform(0.08, 0.14),
                             segment_length * rng.uniform(0.68, 0.86),
                             across_width * rng.uniform(0.82, 1.08),
                             tip_angle,
@@ -203,15 +203,22 @@ class LandscapeProblem:
                 )
                 localized_summits.append(
                     (
+                        *joint,
+                        global_amplitude * rng.uniform(0.10, 0.16),
+                        rng.uniform(0.022, 0.033) * span,
+                    )
+                )
+                localized_summits.append(
+                    (
                         *tip,
-                        global_amplitude * rng.uniform(0.13, 0.21),
-                        rng.uniform(0.025, 0.04) * span,
+                        global_amplitude * rng.uniform(0.17, 0.25),
+                        rng.uniform(0.022, 0.035) * span,
                     )
                 )
 
         global_pedestal: LandscapePeak = (
             *global_center,
-            global_amplitude * rng.uniform(0.04, 0.06),
+            global_amplitude * rng.uniform(0.08, 0.10),
             rng.uniform(0.095, 0.125) * span,
         )
         object.__setattr__(
