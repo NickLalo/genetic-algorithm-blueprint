@@ -1,3 +1,5 @@
+import statistics
+
 import pytest
 
 from ga_blueprint import (
@@ -206,7 +208,12 @@ def test_landscape_genomes_stay_in_bounds() -> None:
 def test_landscape_reference_peak_matches_the_seeded_space_maximum() -> None:
     problem = LandscapeProblem(seed=112)
 
-    x_axis = [problem.lower_bound + index * 0.1 for index in range(101)]
+    grid_steps = 120
+    x_axis = [
+        problem.lower_bound
+        + index * (problem.upper_bound - problem.lower_bound) / grid_steps
+        for index in range(grid_steps + 1)
+    ]
     sampled_maximum = max(
         problem.fitness((x, y)) for x in x_axis for y in x_axis
     )
@@ -236,16 +243,20 @@ def test_landscape_seed_changes_the_space_reproducibly() -> None:
     assert first.reference_peak != different.reference_peak
 
 
-def test_seeded_landscape_has_curved_spur_ridges_and_local_summits() -> None:
+def test_seeded_landscape_has_deceptive_curved_features_and_moat() -> None:
     problem = LandscapeProblem(seed=112)
 
     assert len(problem._ridges) == 12
     assert len(problem._peaks) == 17
+    assert len(problem._arcs) == 3
     assert all(ridge[3] > ridge[4] for ridge in problem._ridges)
+    assert problem._moat_radius > problem._moat_width > 0
+    assert problem._moat_depth > 0
+    assert problem.reference_peak == pytest.approx(problem._global_center, abs=0.2)
 
 
 def test_default_landscape_strategy_solves_seeded_spaces_reliably() -> None:
-    successes = 0
+    successful_generations: list[int] = []
     for seed in range(100):
         problem = LandscapeProblem(seed=seed)
         result = GeneticAlgorithm(
@@ -253,9 +264,9 @@ def test_default_landscape_strategy_solves_seeded_spaces_reliably() -> None:
             EvolutionConfig(
                 population_size=30,
                 survive_percent=20,
-                crossover_percent=15,
-                mutation_percent=25,
-                random_percent=40,
+                crossover_percent=20,
+                mutation_percent=30,
+                random_percent=30,
                 max_generations=200,
                 stagnation_limit=80,
                 target_fitness=problem.goal_fitness,
@@ -263,9 +274,11 @@ def test_default_landscape_strategy_solves_seeded_spaces_reliably() -> None:
                 improvement_tolerance=1e-6,
             ),
         ).run()
-        successes += result.stop_reason == "target fitness reached"
+        if result.stop_reason == "target fitness reached":
+            successful_generations.append(result.generations)
 
-    assert successes >= 98
+    assert len(successful_generations) >= 95
+    assert statistics.fmean(successful_generations) >= 15
 
 
 def test_landscape_goal_tolerance_is_validated() -> None:

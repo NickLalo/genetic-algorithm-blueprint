@@ -395,9 +395,9 @@ def test_landscape_ui_run_has_no_exceptions() -> None:
         if slider.label in {"Survive", "Crossover", "Mutation", "Random newcomers"}
     } == {
         "Survive": 20,
-        "Crossover": 15,
-        "Mutation": 25,
-        "Random newcomers": 40,
+        "Crossover": 20,
+        "Mutation": 30,
+        "Random newcomers": 30,
     }
     seed_input.set_value(112).run()
     app = run_evolution(app)
@@ -535,7 +535,7 @@ def test_switching_from_phrase_starts_a_stable_landscape_run() -> None:
     result = app.session_state["experiment"][2]
     problem = app.session_state["experiment"][1]
     assert result.config.population_size == 30
-    assert result.config.percentages == (20, 15, 25, 40)
+    assert result.config.percentages == (20, 20, 30, 30)
     assert result.config.max_generations == 200
     assert result.config.stagnation_limit == 80
     assert problem.seed == result.config.seed
@@ -572,9 +572,9 @@ def test_switching_from_phrase_starts_a_stable_landscape_run() -> None:
     assert field_spec["layout"]["scene2"]["domain"]["y"] == [0.03, 0.96]
     assert field_spec["layout"]["scene"]["camera"]["center"]["z"] == -0.22
     assert field_spec["layout"]["scene2"]["camera"]["center"]["z"] == -0.22
-    assert field_spec["layout"]["scene"]["xaxis"]["range"] == [-5.0, 5.0]
+    assert field_spec["layout"]["scene"]["xaxis"]["range"] == [-6.0, 6.0]
     detail_x_range = field_spec["layout"]["scene2"]["xaxis"]["range"]
-    assert abs((detail_x_range[1] - detail_x_range[0]) - 2.2) < 1e-9
+    assert abs((detail_x_range[1] - detail_x_range[0]) - 2.64) < 1e-9
     assert [item["text"] for item in field_spec["layout"]["annotations"]] == [
         "GLOBAL LANDSCAPE",
         "TOP PERFORMERS · 4.5× ZOOM",

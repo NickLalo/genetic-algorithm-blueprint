@@ -71,9 +71,9 @@ GENERATION_MIX_SLIDERS = (
 GENERATION_MIX_STEP = 5
 LANDSCAPE_DEFAULT_POPULATION_SIZE = 30
 LANDSCAPE_DEFAULT_SURVIVE_PERCENT = 20
-LANDSCAPE_DEFAULT_CROSSOVER_PERCENT = 15
-LANDSCAPE_DEFAULT_MUTATION_PERCENT = 25
-LANDSCAPE_DEFAULT_RANDOM_PERCENT = 40
+LANDSCAPE_DEFAULT_CROSSOVER_PERCENT = 20
+LANDSCAPE_DEFAULT_MUTATION_PERCENT = 30
+LANDSCAPE_DEFAULT_RANDOM_PERCENT = 30
 # Preserve the cadence previously reached at 1.75× as the new 1× Normal.
 NORMAL_PLAYBACK_DELAY_SECONDS = 0.48 / 1.75
 LANDSCAPE_COLORSCALE = [
@@ -119,8 +119,8 @@ def landscape_goal_fitness(problem: LandscapeProblem) -> float:
 
 def make_landscape_problem(
     *,
-    lower_bound: float = -5.0,
-    upper_bound: float = 5.0,
+    lower_bound: float = -6.0,
+    upper_bound: float = 6.0,
     mutation_scale: float = 0.55,
     seed: int,
 ) -> LandscapeProblem:
@@ -1464,6 +1464,8 @@ def landscape_surface(
         upper_bound,
         lower_bound,
         upper_bound,
+        lower_bound,
+        upper_bound,
         mutation_scale,
         seed,
     )
@@ -1475,12 +1477,14 @@ def landscape_surface_region(
     x_upper: float,
     y_lower: float,
     y_upper: float,
+    problem_lower_bound: float,
+    problem_upper_bound: float,
     mutation_scale: float,
     seed: int,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     problem = make_landscape_problem(
-        lower_bound=min(x_lower, y_lower),
-        upper_bound=max(x_upper, y_upper),
+        lower_bound=problem_lower_bound,
+        upper_bound=problem_upper_bound,
         mutation_scale=mutation_scale,
         seed=seed,
     )
@@ -1736,6 +1740,8 @@ def render_landscape(
     _, _, detail_z_grid = landscape_surface_region(
         *detail_x_range,
         *detail_y_range,
+        problem.lower_bound,
+        problem.upper_bound,
         problem.mutation_scale,
         landscape_problem_seed(problem, result.config.seed),
     )
@@ -1749,6 +1755,8 @@ def render_landscape(
     _, _, base_detail_z_grid = landscape_surface_region(
         *base_detail_x_range,
         *base_detail_y_range,
+        problem.lower_bound,
+        problem.upper_bound,
         problem.mutation_scale,
         landscape_problem_seed(problem, result.config.seed),
     )
