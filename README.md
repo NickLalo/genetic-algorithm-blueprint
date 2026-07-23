@@ -5,9 +5,9 @@ original evolution strategy—survivors, crossover, mutation, and random
 newcomers—but separates it from the problem being solved.
 
 The included demos evolve a phrase and search for the highest point on a
-seed-generated 3D landscape with curved mountain spurs, crescent shelves, a
-moated summit, and clusters of tempting false peaks. Reusing a seed reproduces
-both the terrain and the evolutionary run.
+seed-generated 3D landscape shaped as one winding mountain ridge with low
+saddles and two tempting false peaks. Reusing a seed reproduces both the
+terrain and the evolutionary run.
 
 ## Run it
 

@@ -610,6 +610,11 @@ def test_switching_from_phrase_starts_a_stable_landscape_run() -> None:
     assert field_spec["layout"]["scene2"]["domain"]["y"] == [0.03, 0.96]
     assert field_spec["layout"]["scene"]["camera"]["center"]["z"] == -0.22
     assert field_spec["layout"]["scene2"]["camera"]["center"]["z"] == -0.22
+    global_eye = field_spec["layout"]["scene"]["camera"]["eye"]
+    assert field_spec["layout"]["scene2"]["camera"]["eye"] == global_eye
+    ridge_delta_x = problem._ridge_nodes[-1][0] - problem._ridge_nodes[0][0]
+    ridge_delta_y = problem._ridge_nodes[-1][1] - problem._ridge_nodes[0][1]
+    assert abs(ridge_delta_x * global_eye["x"] + ridge_delta_y * global_eye["y"]) < 1e-9
     assert field_spec["layout"]["scene"]["xaxis"]["range"] == [-6.0, 6.0]
     detail_x_range = field_spec["layout"]["scene2"]["xaxis"]["range"]
     assert abs((detail_x_range[1] - detail_x_range[0]) - 2.64) < 1e-9

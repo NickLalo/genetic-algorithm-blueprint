@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import Counter
 import html
 import json
+import math
 import secrets
 from typing import Any
 
@@ -1697,6 +1698,7 @@ def landscape_scene(
     domain_x: tuple[float, float],
     uirevision: str,
     detail: bool,
+    camera_eye: tuple[float, float, float],
 ) -> dict[str, Any]:
     return {
         "bgcolor": PAPER,
@@ -1712,10 +1714,28 @@ def landscape_scene(
         },
         "camera": {
             "center": {"x": 0.0, "y": 0.0, "z": -0.22},
-            "eye": {"x": 1.4, "y": -1.55, "z": 1.0},
+            "eye": {"x": camera_eye[0], "y": camera_eye[1], "z": camera_eye[2]},
         },
         "uirevision": uirevision,
     }
+
+
+def landscape_camera_eye(problem: LandscapeProblem) -> tuple[float, float, float]:
+    """Look across the seeded ridge so its full length is visible initially."""
+    ridge_nodes = getattr(problem, "_ridge_nodes", ())
+    if len(ridge_nodes) < 2:
+        return (1.4, -1.55, 1.0)
+    delta_x = ridge_nodes[-1][0] - ridge_nodes[0][0]
+    delta_y = ridge_nodes[-1][1] - ridge_nodes[0][1]
+    ridge_length = math.hypot(delta_x, delta_y)
+    if ridge_length == 0:
+        return (1.4, -1.55, 1.0)
+    horizontal_distance = 2.05
+    return (
+        -delta_y / ridge_length * horizontal_distance,
+        delta_x / ridge_length * horizontal_distance,
+        1.0,
+    )
 
 
 def render_landscape(
@@ -1774,6 +1794,7 @@ def render_landscape(
     z_max = float(np.max(z_grid))
     detail_z_min = float(np.min(detail_z_grid))
     detail_z_max = float(np.max(detail_z_grid))
+    camera_eye = landscape_camera_eye(problem)
     figure = make_subplots(
         rows=1,
         cols=2,
@@ -1837,6 +1858,7 @@ def render_landscape(
             domain_x=(0.0, 0.47),
             uirevision=f"{plot_key}_global",
             detail=False,
+            camera_eye=camera_eye,
         ),
         scene2=landscape_scene(
             x_range=base_detail_x_range,
@@ -1848,6 +1870,7 @@ def render_landscape(
             domain_x=(0.49, 0.96),
             uirevision=f"{plot_key}_detail",
             detail=True,
+            camera_eye=camera_eye,
         ),
     )
     figure.update_annotations(

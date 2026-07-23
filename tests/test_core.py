@@ -1,3 +1,4 @@
+import math
 import statistics
 
 import pytest
@@ -243,16 +244,27 @@ def test_landscape_seed_changes_the_space_reproducibly() -> None:
     assert first.reference_peak != different.reference_peak
 
 
-def test_seeded_landscape_has_deceptive_curved_features_and_moat() -> None:
+def test_seeded_landscape_is_one_connected_ridge_with_false_peaks() -> None:
     problem = LandscapeProblem(seed=112)
+    span = problem.upper_bound - problem.lower_bound
 
-    assert len(problem._ridges) == 12
-    assert len(problem._peaks) == 17
-    assert len(problem._arcs) == 3
+    assert len(problem._ridge_nodes) == 7
+    assert len(problem._ridges) == 6
+    assert len(problem._peaks) == 3
+    assert len(problem._false_peak_centers) == 2
+    assert len(problem._saddles) == 2
     assert all(ridge[3] > ridge[4] for ridge in problem._ridges)
-    assert problem._moat_radius > problem._moat_width > 0
-    assert problem._moat_depth > 0
-    assert problem.reference_peak == pytest.approx(problem._global_center, abs=0.2)
+    assert all(
+        math.dist(start, end) < 0.15 * span
+        for start, end in zip(problem._ridge_nodes, problem._ridge_nodes[1:])
+    )
+    assert problem.fitness(problem._ridge_nodes[2]) < problem.fitness(
+        problem._ridge_nodes[1]
+    )
+    assert problem.fitness(problem._ridge_nodes[4]) < problem.fitness(
+        problem._ridge_nodes[5]
+    )
+    assert problem.reference_peak == pytest.approx(problem._global_center, abs=0.25)
 
 
 def test_default_landscape_strategy_solves_seeded_spaces_reliably() -> None:

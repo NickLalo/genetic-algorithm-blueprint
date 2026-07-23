@@ -66,7 +66,6 @@ class PhraseProblem:
 Point = tuple[float, float]
 LandscapePeak = tuple[float, float, float, float]
 LandscapeRidge = tuple[float, float, float, float, float, float]
-LandscapeArc = tuple[float, float, float, float, float, float, float]
 LANDSCAPE_TERRAIN_SEED_SALT = 0x9E3779B97F4A7C15
 
 
@@ -81,11 +80,10 @@ class LandscapeProblem:
     seed: int = 112
     _peaks: tuple[LandscapePeak, ...] = field(init=False, repr=False)
     _ridges: tuple[LandscapeRidge, ...] = field(init=False, repr=False)
-    _arcs: tuple[LandscapeArc, ...] = field(init=False, repr=False)
+    _saddles: tuple[LandscapePeak, ...] = field(init=False, repr=False)
+    _ridge_nodes: tuple[Point, ...] = field(init=False, repr=False)
+    _false_peak_centers: tuple[Point, ...] = field(init=False, repr=False)
     _global_center: Point = field(init=False, repr=False)
-    _moat_radius: float = field(init=False, repr=False)
-    _moat_width: float = field(init=False, repr=False)
-    _moat_depth: float = field(init=False, repr=False)
     _ripple_x: float = field(init=False, repr=False)
     _ripple_y: float = field(init=False, repr=False)
     _ripple_phase_x: float = field(init=False, repr=False)
@@ -106,157 +104,98 @@ class LandscapeProblem:
         # terrain parameters independent from the algorithm's random stream.
         rng = random.Random(self.seed ^ LANDSCAPE_TERRAIN_SEED_SALT)
         span = self.upper_bound - self.lower_bound
-        center_margin = 0.18 * span
-        global_center = (
-            rng.uniform(self.lower_bound + center_margin, self.upper_bound - center_margin),
-            rng.uniform(self.lower_bound + center_margin, self.upper_bound - center_margin),
+        domain_center = (self.lower_bound + self.upper_bound) / 2
+        ridge_angle = rng.uniform(-math.pi, math.pi)
+        forward = (math.cos(ridge_angle), math.sin(ridge_angle))
+        sideways = (-forward[1], forward[0])
+        ridge_center = (
+            domain_center
+            + rng.uniform(-0.035, 0.035) * span * forward[0]
+            + rng.uniform(-0.025, 0.025) * span * sideways[0],
+            domain_center
+            + rng.uniform(-0.035, 0.035) * span * forward[1]
+            + rng.uniform(-0.025, 0.025) * span * sideways[1],
         )
+        longitudinal_positions = (-0.34, -0.225, -0.11, 0.0, 0.11, 0.225, 0.34)
+        bend_phase = rng.uniform(-math.pi, math.pi)
+        bend_amplitude = rng.uniform(0.08, 0.12) * span
+        ridge_node_list: list[Point] = []
+        for index, position in enumerate(longitudinal_positions):
+            sideways_offset = (
+                bend_amplitude * math.sin(bend_phase + index * 0.82)
+                + rng.uniform(-0.008, 0.008) * span
+            )
+            ridge_node_list.append(
+                (
+                    ridge_center[0]
+                    + position * span * forward[0]
+                    + sideways_offset * sideways[0],
+                    ridge_center[1]
+                    + position * span * forward[1]
+                    + sideways_offset * sideways[1],
+                )
+            )
+        ridge_nodes = tuple(ridge_node_list)
+
         global_amplitude = rng.uniform(1.30, 1.42)
-        peaks: list[LandscapePeak] = [
+        global_center = ridge_nodes[3]
+        false_peak_centers = (ridge_nodes[1], ridge_nodes[5])
+        peaks: tuple[LandscapePeak, ...] = (
             (
                 *global_center,
-                global_amplitude * 1.14,
-                rng.uniform(0.038, 0.048) * span,
-            )
-        ]
-        minimum_global_distance = 0.28 * span
-        minimum_local_distance = 0.18 * span
-        for _ in range(3):
-            for _attempt in range(500):
-                center = (
-                    rng.uniform(
-                        self.lower_bound + center_margin,
-                        self.upper_bound - center_margin,
-                    ),
-                    rng.uniform(
-                        self.lower_bound + center_margin,
-                        self.upper_bound - center_margin,
-                    ),
-                )
-                if math.dist(center, global_center) < minimum_global_distance:
-                    continue
-                if any(
-                    math.dist(center, (peak[0], peak[1])) < minimum_local_distance
-                    for peak in peaks[1:]
-                ):
-                    continue
-                peaks.append(
-                    (
-                        *center,
-                        global_amplitude * rng.uniform(0.38, 0.49),
-                        rng.uniform(0.075, 0.11) * span,
-                    )
-                )
-                break
-            else:  # pragma: no cover - defensive fallback for unusual bounds
-                raise RuntimeError("could not place separated landscape peaks")
+                global_amplitude * rng.uniform(0.98, 1.06),
+                rng.uniform(0.028, 0.035) * span,
+            ),
+            (
+                *false_peak_centers[0],
+                global_amplitude * rng.uniform(0.50, 0.59),
+                rng.uniform(0.05, 0.065) * span,
+            ),
+            (
+                *false_peak_centers[1],
+                global_amplitude * rng.uniform(0.58, 0.68),
+                rng.uniform(0.047, 0.06) * span,
+            ),
+        )
 
         ridges: list[LandscapeRidge] = []
-        arcs: list[LandscapeArc] = []
-        localized_summits: list[LandscapePeak] = []
-        for core_x, core_y, _, _ in peaks[1:]:
-            base_angle = rng.uniform(-math.pi, math.pi)
-            branch_angles = (
-                base_angle + rng.uniform(-0.25, 0.25),
-                base_angle
-                + rng.choice((-1, 1)) * rng.uniform(0.9, 1.45)
-                + rng.uniform(-0.15, 0.15),
-            )
-            for initial_angle in branch_angles:
-                for _attempt in range(100):
-                    angle = initial_angle + rng.uniform(-0.35, 0.35)
-                    bend = rng.uniform(-0.42, 0.42)
-                    segment_length = rng.uniform(0.055, 0.085) * span
-                    joint = (
-                        core_x + math.cos(angle) * segment_length,
-                        core_y + math.sin(angle) * segment_length,
-                    )
-                    tip_angle = angle + bend
-                    tip = (
-                        joint[0] + math.cos(tip_angle) * segment_length,
-                        joint[1] + math.sin(tip_angle) * segment_length,
-                    )
-                    boundary_margin = 0.05 * span
-                    if all(
-                        self.lower_bound + boundary_margin
-                        <= coordinate
-                        <= self.upper_bound - boundary_margin
-                        for coordinate in tip
-                    ):
-                        break
-                else:  # pragma: no cover - cores have ample inward directions
-                    continue
-
-                across_width = rng.uniform(0.022, 0.038) * span
-                first_center = ((core_x + joint[0]) / 2, (core_y + joint[1]) / 2)
-                second_center = ((joint[0] + tip[0]) / 2, (joint[1] + tip[1]) / 2)
-                ridges.extend(
-                    (
-                        (
-                            *first_center,
-                            global_amplitude * rng.uniform(0.06, 0.10),
-                            segment_length * rng.uniform(0.68, 0.86),
-                            across_width,
-                            angle,
-                        ),
-                        (
-                            *second_center,
-                            global_amplitude * rng.uniform(0.05, 0.09),
-                            segment_length * rng.uniform(0.68, 0.86),
-                            across_width * rng.uniform(0.82, 1.08),
-                            tip_angle,
-                        ),
-                    )
-                )
-                localized_summits.append(
-                    (
-                        *joint,
-                        global_amplitude * rng.uniform(0.07, 0.11),
-                        rng.uniform(0.022, 0.033) * span,
-                    )
-                )
-                localized_summits.append(
-                    (
-                        *tip,
-                        global_amplitude * rng.uniform(0.11, 0.17),
-                        rng.uniform(0.022, 0.035) * span,
-                    )
-                )
-
-            # A partial ring around each secondary mountain makes a broad,
-            # curved shelf. These shelves are easy to discover and climb, but
-            # lead to convincing local maxima rather than the true summit.
-            arcs.append(
+        segment_amplitudes = (0.35, 0.27, 0.37, 0.29, 0.39, 0.26)
+        for index in range(len(ridge_nodes) - 1):
+            start = ridge_nodes[index]
+            end = ridge_nodes[index + 1]
+            delta_x = end[0] - start[0]
+            delta_y = end[1] - start[1]
+            segment_length = math.hypot(delta_x, delta_y)
+            ridges.append(
                 (
-                    core_x,
-                    core_y,
-                    rng.uniform(0.075, 0.115) * span,
-                    rng.uniform(0.018, 0.028) * span,
-                    rng.uniform(-math.pi, math.pi),
-                    rng.uniform(0.65, 1.05),
-                    global_amplitude * rng.uniform(0.06, 0.10),
+                    (start[0] + end[0]) / 2,
+                    (start[1] + end[1]) / 2,
+                    global_amplitude
+                    * (segment_amplitudes[index] + rng.uniform(-0.025, 0.025)),
+                    segment_length * rng.uniform(0.95, 1.15),
+                    rng.uniform(0.045, 0.06) * span,
+                    math.atan2(delta_y, delta_x),
                 )
             )
-        global_pedestal: LandscapePeak = (
-            *global_center,
-            global_amplitude * rng.uniform(0.08, 0.10),
-            rng.uniform(0.095, 0.125) * span,
+
+        saddles: tuple[LandscapePeak, ...] = (
+            (
+                *ridge_nodes[2],
+                global_amplitude * rng.uniform(0.15, 0.20),
+                rng.uniform(0.035, 0.047) * span,
+            ),
+            (
+                *ridge_nodes[4],
+                global_amplitude * rng.uniform(0.18, 0.24),
+                rng.uniform(0.034, 0.045) * span,
+            ),
         )
-        object.__setattr__(
-            self,
-            "_peaks",
-            tuple(peaks + [global_pedestal] + localized_summits),
-        )
+        object.__setattr__(self, "_peaks", peaks)
         object.__setattr__(self, "_ridges", tuple(ridges))
-        object.__setattr__(self, "_arcs", tuple(arcs))
+        object.__setattr__(self, "_saddles", saddles)
+        object.__setattr__(self, "_ridge_nodes", ridge_nodes)
+        object.__setattr__(self, "_false_peak_centers", false_peak_centers)
         object.__setattr__(self, "_global_center", global_center)
-        object.__setattr__(self, "_moat_radius", rng.uniform(0.10, 0.13) * span)
-        object.__setattr__(self, "_moat_width", rng.uniform(0.02, 0.029) * span)
-        object.__setattr__(
-            self,
-            "_moat_depth",
-            global_amplitude * rng.uniform(0.17, 0.23),
-        )
         object.__setattr__(self, "_ripple_x", rng.uniform(1.8, 2.6))
         object.__setattr__(self, "_ripple_y", rng.uniform(1.5, 2.3))
         object.__setattr__(self, "_ripple_phase_x", rng.uniform(-math.pi, math.pi))
@@ -314,43 +253,16 @@ class LandscapeProblem:
             along = math.cos(angle) * delta_x + math.sin(angle) * delta_y
             across = -math.sin(angle) * delta_x + math.cos(angle) * delta_y
             height += amplitude * math.exp(
-                -0.5
-                * (
-                    (along / along_width) ** 2
-                    + (across / across_width) ** 2
-                )
+                -0.5 * ((along / along_width) ** 2 + (across / across_width) ** 2)
             )
-        for (
-            center_x,
-            center_y,
-            radius,
-            radial_width,
-            angle_center,
-            angular_width,
-            amplitude,
-        ) in self._arcs:
-            delta_x = x - center_x
-            delta_y = y - center_y
-            radial_delta = math.hypot(delta_x, delta_y) - radius
-            angle = math.atan2(delta_y, delta_x)
-            angular_delta = math.atan2(
-                math.sin(angle - angle_center),
-                math.cos(angle - angle_center),
-            )
-            height += amplitude * math.exp(
-                -0.5
-                * (
-                    (radial_delta / radial_width) ** 2
-                    + (angular_delta / angular_width) ** 2
-                )
-            )
-        global_distance = math.dist((x, y), self._global_center)
-        height -= self._moat_depth * math.exp(
-            -0.5 * ((global_distance - self._moat_radius) / self._moat_width) ** 2
+        for center_x, center_y, depth, width in self._saddles:
+            distance = (x - center_x) ** 2 + (y - center_y) ** 2
+            height -= depth * math.exp(-distance / (2 * width**2))
+        height += (
+            0.035
+            * math.sin(self._ripple_x * normalized_x + self._ripple_phase_x)
+            * math.cos(self._ripple_y * normalized_y + self._ripple_phase_y)
         )
-        height += 0.035 * math.sin(
-            self._ripple_x * normalized_x + self._ripple_phase_x
-        ) * math.cos(self._ripple_y * normalized_y + self._ripple_phase_y)
         return height
 
     def crossover(self, parent_a: Point, parent_b: Point, rng: random.Random) -> Point:
@@ -392,14 +304,6 @@ class LandscapeProblem:
         grid_points.sort(key=self.fitness, reverse=True)
         starts = [(peak[0], peak[1]) for peak in self._peaks]
         starts.extend((ridge[0], ridge[1]) for ridge in self._ridges)
-        for center_x, center_y, radius, _, angle, angular_width, _ in self._arcs:
-            starts.extend(
-                (
-                    center_x + radius * math.cos(angle + offset * angular_width),
-                    center_y + radius * math.sin(angle + offset * angular_width),
-                )
-                for offset in (-0.65, 0.0, 0.65)
-            )
         starts.extend(grid_points[:12])
         candidates = [self._refine_peak(start) for start in starts]
         return max(candidates, key=self.fitness)
