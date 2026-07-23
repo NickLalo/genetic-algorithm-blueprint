@@ -98,12 +98,24 @@ def playback_speed_label(multiplier: float) -> str:
 
 
 def landscape_seed_for_page() -> int:
-    """Return one random landscape seed for the lifetime of this page session."""
+    """Return the stable seed for the current landscape selection cycle."""
     if LANDSCAPE_PAGE_SEED_KEY not in st.session_state:
         st.session_state[LANDSCAPE_PAGE_SEED_KEY] = secrets.randbelow(
             LANDSCAPE_SEED_UPPER_BOUND
         )
     return int(st.session_state[LANDSCAPE_PAGE_SEED_KEY])
+
+
+def randomize_landscape_seed() -> int:
+    """Choose a different seed and keep the configuration input in sync."""
+    previous = st.session_state.get(LANDSCAPE_PAGE_SEED_KEY)
+    seed = secrets.randbelow(LANDSCAPE_SEED_UPPER_BOUND)
+    while previous is not None and seed == int(previous):
+        seed = secrets.randbelow(LANDSCAPE_SEED_UPPER_BOUND)
+    st.session_state[LANDSCAPE_PAGE_SEED_KEY] = seed
+    if "configured_landscape_seed" in st.session_state:
+        st.session_state["configured_landscape_seed"] = seed
+    return seed
 
 
 def landscape_goal_fitness(problem: LandscapeProblem) -> float:
@@ -620,6 +632,10 @@ st.markdown(
     }
 
     div[class*="st-key-configured_"][class*="_wheel_"] {
+        display: none !important;
+    }
+
+    div[class*="st-key-reselect_landscape"] {
         display: none !important;
     }
 
@@ -2037,6 +2053,60 @@ def install_mix_slider_wheel_controls() -> None:
     )
 
 
+def install_landscape_reselection_control(button_key: str) -> None:
+    """Turn a click on the selected landscape option into a fresh run request."""
+    st.html(
+        f"""
+        <script>
+        (() => {{
+            const host = window;
+            const doc = document;
+            if (host.__gaLandscapeReselectPointerHandler) {{
+                doc.removeEventListener(
+                    "pointerdown",
+                    host.__gaLandscapeReselectPointerHandler,
+                    true
+                );
+            }}
+            if (host.__gaLandscapeReselectClickHandler) {{
+                doc.removeEventListener(
+                    "click",
+                    host.__gaLandscapeReselectClickHandler,
+                    true
+                );
+            }}
+            let shouldRequestRun = false;
+            const landscapeOption = (target) => {{
+                if (!target || typeof target.closest !== "function") return null;
+                const option = target.closest('[role="radiogroup"] label');
+                if (!option || !option.textContent.includes("3D landscape")) return null;
+                return option;
+            }};
+            const onPointerDown = (event) => {{
+                const option = landscapeOption(event.target);
+                const input = option && option.querySelector('input[type="radio"]');
+                shouldRequestRun = Boolean(input && input.checked);
+            }};
+            const onClick = (event) => {{
+                const option = landscapeOption(event.target);
+                if (!option || !shouldRequestRun) return;
+                shouldRequestRun = false;
+                const button = doc.querySelector(
+                    ".st-key-{button_key} button"
+                );
+                if (button && !button.disabled) button.click();
+            }};
+            host.__gaLandscapeReselectPointerHandler = onPointerDown;
+            host.__gaLandscapeReselectClickHandler = onClick;
+            doc.addEventListener("pointerdown", onPointerDown, true);
+            doc.addEventListener("click", onClick, true);
+        }})();
+        </script>
+        """,
+        unsafe_allow_javascript=True,
+    )
+
+
 def install_control_shortcuts(top_x_key: str, reset_top_x_key: str) -> None:
     st.html(
         r"""
@@ -3023,7 +3093,20 @@ with help_column:
     )
 
 active_experiment = st.session_state.get("experiment")
+if active_experiment is not None:
+    reselect_landscape = st.button(
+        "Start a new 3D landscape",
+        key="reselect_landscape",
+    )
+    install_landscape_reselection_control("reselect_landscape")
+    if reselect_landscape:
+        randomize_landscape_seed()
+        run_default_experiment("3D landscape")
+        st.rerun()
+
 if active_experiment is not None and active_experiment[0] != demo:
+    if demo == "3D landscape":
+        randomize_landscape_seed()
     run_default_experiment(demo)
     st.rerun()
 

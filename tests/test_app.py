@@ -157,12 +157,13 @@ def test_quick_start_advances_one_generation_without_stalling() -> None:
         for block in app.markdown
     )
     next(button for button in app.button if button.key == "quick_start").click().run()
-    assert len(app.get("html")) == 2
-    timer_script = next(
+    timer_scripts = [
         element.proto.body
         for element in app.get("html")
         if "__gaAnimationTimer" in element.proto.body
-    )
+    ]
+    assert len(timer_scripts) == 1
+    timer_script = timer_scripts[0]
     assert "}, 274);" in timer_script
     assert all(selectbox.label != "Frame step" for selectbox in app.selectbox)
     speed = next(
@@ -529,6 +530,46 @@ def test_landscape_seed_is_random_per_page_and_stable_across_reruns() -> None:
     assert first_seed == 314159
     assert first_page.session_state["landscape_page_seed"] == first_seed
     assert second_seed == 271828
+
+
+def test_reselecting_landscape_randomizes_seed_and_starts_a_new_run() -> None:
+    with patch("secrets.randbelow", side_effect=(314159, 271828)):
+        app = AppTest.from_file("app.py", default_timeout=20).run()
+        next(button for button in app.button if button.key == "quick_start").click().run()
+
+        app.radio[0].set_value("3D landscape").run()
+        first_serial = app.session_state["run_serial"]
+        first_problem = app.session_state["experiment"][1]
+        assert first_problem.seed == 314159
+
+        app = open_configuration(app)
+        assert next(
+            item for item in app.number_input if item.label == "Random seed"
+        ).value == 314159
+        next(
+            button for button in app.button if button.key == "reselect_landscape"
+        ).click().run()
+
+    second_problem = app.session_state["experiment"][1]
+    second_result = app.session_state["experiment"][2]
+    assert app.session_state["run_serial"] == first_serial + 1
+    assert app.session_state["landscape_page_seed"] == 271828
+    assert app.session_state["configured_landscape_seed"] == 271828
+    assert second_problem.seed == 271828
+    assert second_result.config.seed == 271828
+    assert second_problem.reference_peak != first_problem.reference_peak
+    reselection_script = next(
+        element.proto.body
+        for element in app.get("html")
+        if "__gaLandscapeReselectClickHandler" in element.proto.body
+    )
+    assert '[role="radiogroup"] label' in reselection_script
+    assert 'input[type="radio"]' in reselection_script
+    assert "input && input.checked" in reselection_script
+    assert ".st-key-reselect_landscape button" in reselection_script
+    assert 'doc.addEventListener("pointerdown", onPointerDown, true)' in reselection_script
+    assert 'doc.addEventListener("click", onClick, true)' in reselection_script
+    assert not list(app.exception)
 
 
 def test_landscape_run_supports_a_hot_reloaded_legacy_problem_class() -> None:
