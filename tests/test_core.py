@@ -244,27 +244,33 @@ def test_landscape_seed_changes_the_space_reproducibly() -> None:
     assert first.reference_peak != different.reference_peak
 
 
-def test_seeded_landscape_is_one_connected_ridge_with_false_peaks() -> None:
-    problem = LandscapeProblem(seed=112)
-    span = problem.upper_bound - problem.lower_bound
+def test_seeded_landscapes_vary_peak_count_on_one_connected_ridge() -> None:
+    problems = [LandscapeProblem(seed=seed) for seed in range(20)]
 
-    assert len(problem._ridge_nodes) == 7
-    assert len(problem._ridges) == 6
-    assert len(problem._peaks) == 3
-    assert len(problem._false_peak_centers) == 2
-    assert len(problem._saddles) == 2
-    assert all(ridge[3] > ridge[4] for ridge in problem._ridges)
-    assert all(
-        math.dist(start, end) < 0.15 * span
-        for start, end in zip(problem._ridge_nodes, problem._ridge_nodes[1:])
-    )
-    assert problem.fitness(problem._ridge_nodes[2]) < problem.fitness(
-        problem._ridge_nodes[1]
-    )
-    assert problem.fitness(problem._ridge_nodes[4]) < problem.fitness(
-        problem._ridge_nodes[5]
-    )
-    assert problem.reference_peak == pytest.approx(problem._global_center, abs=0.25)
+    assert {len(problem._peaks) for problem in problems} == {3, 4, 5, 6}
+    for problem in problems:
+        peak_count = len(problem._peaks)
+        span = problem.upper_bound - problem.lower_bound
+        assert len(problem._ridge_nodes) == 2 * peak_count - 1
+        assert len(problem._ridges) == len(problem._ridge_nodes) - 1
+        assert len(problem._false_peak_centers) == peak_count - 1
+        assert len(problem._saddles) == peak_count - 1
+        assert all(ridge[3] > ridge[4] for ridge in problem._ridges)
+        assert all(
+            math.dist(start, end) < 0.24 * span
+            for start, end in zip(problem._ridge_nodes, problem._ridge_nodes[1:])
+        )
+        assert all(
+            problem.fitness(problem._ridge_nodes[index])
+            < max(
+                problem.fitness(problem._ridge_nodes[index - 1]),
+                problem.fitness(problem._ridge_nodes[index + 1]),
+            )
+            for index in range(1, len(problem._ridge_nodes), 2)
+        )
+        assert problem.reference_peak == pytest.approx(
+            problem._global_center, abs=0.25
+        )
 
 
 def test_default_landscape_strategy_solves_seeded_spaces_reliably() -> None:

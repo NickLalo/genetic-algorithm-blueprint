@@ -6,7 +6,7 @@ newcomers—but separates it from the problem being solved.
 
 The included demos evolve a phrase and search for the highest point on a
 seed-generated 3D landscape shaped as one winding mountain ridge with low
-saddles and two tempting false peaks. Reusing a seed reproduces both the
+saddles and three to six seeded peaks. Reusing a seed reproduces both the
 terrain and the evolutionary run.
 
 ## Run it

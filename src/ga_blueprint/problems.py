@@ -116,13 +116,18 @@ class LandscapeProblem:
             + rng.uniform(-0.035, 0.035) * span * forward[1]
             + rng.uniform(-0.025, 0.025) * span * sideways[1],
         )
-        longitudinal_positions = (-0.34, -0.225, -0.11, 0.0, 0.11, 0.225, 0.34)
+        peak_count = rng.randint(3, 6)
+        node_count = 2 * peak_count - 1
+        longitudinal_positions = tuple(
+            -0.34 + index * 0.68 / (node_count - 1) for index in range(node_count)
+        )
         bend_phase = rng.uniform(-math.pi, math.pi)
         bend_amplitude = rng.uniform(0.08, 0.12) * span
+        bend_step = rng.uniform(1.35, 1.75) * math.pi / (node_count - 1)
         ridge_node_list: list[Point] = []
         for index, position in enumerate(longitudinal_positions):
             sideways_offset = (
-                bend_amplitude * math.sin(bend_phase + index * 0.82)
+                bend_amplitude * math.sin(bend_phase + index * bend_step)
                 + rng.uniform(-0.008, 0.008) * span
             )
             ridge_node_list.append(
@@ -138,57 +143,63 @@ class LandscapeProblem:
         ridge_nodes = tuple(ridge_node_list)
 
         global_amplitude = rng.uniform(1.30, 1.42)
-        global_center = ridge_nodes[3]
-        false_peak_centers = (ridge_nodes[1], ridge_nodes[5])
-        peaks: tuple[LandscapePeak, ...] = (
-            (
-                *global_center,
-                global_amplitude * rng.uniform(0.98, 1.06),
-                rng.uniform(0.028, 0.035) * span,
-            ),
-            (
-                *false_peak_centers[0],
-                global_amplitude * rng.uniform(0.50, 0.59),
-                rng.uniform(0.05, 0.065) * span,
-            ),
-            (
-                *false_peak_centers[1],
-                global_amplitude * rng.uniform(0.58, 0.68),
-                rng.uniform(0.047, 0.06) * span,
-            ),
+        peak_node_indices = tuple(range(0, node_count, 2))
+        global_node_index = rng.choice(peak_node_indices[1:-1])
+        global_center = ridge_nodes[global_node_index]
+        false_peak_centers = tuple(
+            ridge_nodes[index]
+            for index in peak_node_indices
+            if index != global_node_index
+        )
+        peaks: tuple[LandscapePeak, ...] = tuple(
+            [
+                (
+                    *global_center,
+                    global_amplitude * rng.uniform(1.04, 1.13),
+                    rng.uniform(0.028, 0.035) * span,
+                )
+            ]
+            + [
+                (
+                    *center,
+                    global_amplitude * rng.uniform(0.48, 0.64),
+                    rng.uniform(0.045, 0.062) * span,
+                )
+                for center in false_peak_centers
+            ]
         )
 
         ridges: list[LandscapeRidge] = []
-        segment_amplitudes = (0.35, 0.27, 0.37, 0.29, 0.39, 0.26)
+        segment_phase = rng.uniform(-math.pi, math.pi)
         for index in range(len(ridge_nodes) - 1):
             start = ridge_nodes[index]
             end = ridge_nodes[index + 1]
             delta_x = end[0] - start[0]
             delta_y = end[1] - start[1]
             segment_length = math.hypot(delta_x, delta_y)
+            segment_amplitude = (
+                0.32
+                + 0.065 * math.sin(segment_phase + index * 1.05)
+                + rng.uniform(-0.02, 0.02)
+            )
             ridges.append(
                 (
                     (start[0] + end[0]) / 2,
                     (start[1] + end[1]) / 2,
-                    global_amplitude
-                    * (segment_amplitudes[index] + rng.uniform(-0.025, 0.025)),
+                    global_amplitude * segment_amplitude,
                     segment_length * rng.uniform(0.95, 1.15),
                     rng.uniform(0.045, 0.06) * span,
                     math.atan2(delta_y, delta_x),
                 )
             )
 
-        saddles: tuple[LandscapePeak, ...] = (
+        saddles: tuple[LandscapePeak, ...] = tuple(
             (
-                *ridge_nodes[2],
-                global_amplitude * rng.uniform(0.15, 0.20),
-                rng.uniform(0.035, 0.047) * span,
-            ),
-            (
-                *ridge_nodes[4],
-                global_amplitude * rng.uniform(0.18, 0.24),
-                rng.uniform(0.034, 0.045) * span,
-            ),
+                *ridge_nodes[index],
+                global_amplitude * rng.uniform(0.15, 0.23),
+                rng.uniform(0.034, 0.047) * span,
+            )
+            for index in range(1, node_count, 2)
         )
         object.__setattr__(self, "_peaks", peaks)
         object.__setattr__(self, "_ridges", tuple(ridges))
