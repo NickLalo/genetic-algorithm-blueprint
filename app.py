@@ -70,6 +70,10 @@ GENERATION_MIX_SLIDERS = (
     ("configured_random_new", "Random newcomers", 0, 90),
 )
 GENERATION_MIX_STEP = 5
+PHRASE_DEFAULT_SURVIVE_PERCENT = 25
+PHRASE_DEFAULT_CROSSOVER_PERCENT = 15
+PHRASE_DEFAULT_MUTATION_PERCENT = 50
+PHRASE_DEFAULT_RANDOM_PERCENT = 10
 LANDSCAPE_DEFAULT_POPULATION_SIZE = 30
 LANDSCAPE_DEFAULT_SURVIVE_PERCENT = 20
 LANDSCAPE_DEFAULT_CROSSOVER_PERCENT = 20
@@ -95,6 +99,12 @@ def playback_speed_label(multiplier: float) -> str:
     value = f"{multiplier:.2f}".rstrip("0").rstrip(".")
     normal_label = " · Normal" if multiplier == 1.0 else ""
     return f"Speed: {value}×{normal_label}"
+
+
+def remember_playback_speed(speed_key: str, preference_key: str) -> None:
+    speed = st.session_state.get(speed_key)
+    if speed in PLAYBACK_SPEEDS:
+        st.session_state[preference_key] = speed
 
 
 def landscape_seed_for_page() -> int:
@@ -546,13 +556,13 @@ st.markdown(
     }
 
     .fitness-panel.workspace-fitness-panel {
-        height: 312px;
+        height: 320px;
         margin-top: .15rem;
         padding: .3rem .5rem .15rem;
     }
 
     .workspace-fitness-panel svg {
-        height: 282px;
+        height: 290px;
     }
 
     .chart-axis, .chart-tick, .chart-reference, .chart-goal {
@@ -598,7 +608,7 @@ st.markdown(
         display: flex;
         font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
         font-size: .58rem;
-        height: 2.5rem;
+        height: 2.1rem;
         gap: .35rem;
         justify-content: space-between;
         line-height: 1.25;
@@ -631,7 +641,8 @@ st.markdown(
         display: none !important;
     }
 
-    div[class*="st-key-configured_"][class*="_wheel_"] {
+    div[class*="st-key-configured_"][class*="_wheel_"],
+    div[class*="st-key-configured_"][class*="_double_click_reset"] {
         display: none !important;
     }
 
@@ -653,11 +664,11 @@ st.markdown(
 
     div[class*="st-key-playback_console_"] {
         background: var(--paper);
-        border: 2px solid var(--ink);
+        border: 3px solid var(--ink);
         border-radius: 2px;
         box-shadow: 3px 3px 0 var(--warm-gray);
         margin: .05rem 4px .05rem 0;
-        padding: .2rem .4rem .05rem;
+        padding: .2rem .4rem .45rem;
     }
 
     div[class*="st-key-playback_console_"] {
@@ -689,7 +700,19 @@ st.markdown(
 
     div[class*="st-key-playback_console_"]
     [data-testid="stElementContainer"]:has(.hotkey-panel) {
-        min-height: 2.5rem;
+        min-height: 2.1rem;
+    }
+
+    div[class*="st-key-playback_"][class*="_speed"]
+    .stSelectbox,
+    div[class*="st-key-playback_"][class*="_speed"]
+    .react-aria-ComboBox,
+    div[class*="st-key-playback_"][class*="_speed"]
+    .react-aria-ComboBox > div,
+    div[class*="st-key-playback_"][class*="_speed"]
+    .stSelectbox input[role="combobox"] {
+        height: 1.9rem;
+        min-height: 1.9rem;
     }
 
     .control-box-label {
@@ -714,9 +737,9 @@ st.markdown(
         border: 2px solid var(--ink);
         border-radius: 2px;
         box-shadow: 4px 4px 0 var(--lavender);
-        flex: 0 0 312px !important;
+        flex: 0 0 320px !important;
         gap: .2rem;
-        height: 312px;
+        height: 320px;
         margin: .15rem 4px 4px 0;
         overflow: hidden;
         padding: .28rem .42rem .18rem;
@@ -733,13 +756,13 @@ st.markdown(
 
     div[class*="st-key-inspector_panel_"]
     [data-testid="stElementContainer"]:has(.story-panel) {
-        min-height: 50px;
+        min-height: 60px;
     }
 
     div[class*="st-key-inspector_panel_"] .measurement-strip {
         box-shadow: none;
         margin: 0;
-        transform: translateY(10px);
+        transform: none;
     }
 
     div[class*="st-key-lower_workbench_"] .story-panel {
@@ -767,6 +790,31 @@ st.markdown(
         margin-top: .2rem;
     }
 
+    div[class*="st-key-lower_workbench_"] .composition-block {
+        align-items: center;
+        display: flex;
+        font-size: .68rem;
+        justify-content: space-between;
+        min-height: 30px;
+        padding: .22rem .45rem;
+    }
+
+    .composition-label {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .composition-share {
+        flex: none;
+        margin-left: .65rem;
+        text-align: right;
+    }
+
+    div[class*="st-key-population_filter_"] {
+        margin-top: .4rem;
+    }
+
     div[class*="st-key-lower_workbench_"] .compact-measurements {
         grid-template-columns: repeat(4, minmax(0, 1fr));
         min-height: 46px;
@@ -791,6 +839,12 @@ st.markdown(
     div[class*="st-key-playback_"][class*="_generation"] [data-testid="stSlider"],
     div[class*="st-key-playback_"][class*="_top_x"] [data-testid="stSlider"] {
         transform: translateY(10px);
+    }
+
+    div[class*="st-key-playback_"][class*="_top_x"]
+    [data-testid="stSlider"]:has([role="group"][data-disabled="true"]) {
+        filter: grayscale(1);
+        opacity: .42;
     }
 
     [data-testid="stSegmentedControl"] button {
@@ -945,11 +999,70 @@ st.markdown(
         border-radius: 2px !important;
     }
 
-    [data-baseweb="slider"] [role="slider"] {
+    [data-baseweb="slider"] [role="slider"],
+    [data-testid="stSliderThumbValue"] {
         background: var(--coral) !important;
         border: 2px solid var(--ink) !important;
         border-radius: 1px !important;
         box-shadow: 2px 2px 0 var(--ink);
+    }
+
+    div.st-key-configured_survive {
+        --generation-mix-color: var(--mint);
+    }
+
+    div.st-key-configured_crossover {
+        --generation-mix-color: var(--blue);
+    }
+
+    div.st-key-configured_mutation {
+        --generation-mix-color: var(--coral);
+    }
+
+    div.st-key-configured_random_new {
+        --generation-mix-color: var(--yellow);
+    }
+
+    div.st-key-configured_survive [data-testid="stWidgetLabel"],
+    div.st-key-configured_crossover [data-testid="stWidgetLabel"],
+    div.st-key-configured_mutation [data-testid="stWidgetLabel"],
+    div.st-key-configured_random_new [data-testid="stWidgetLabel"] {
+        border-left: 6px solid var(--generation-mix-color);
+        padding-left: .45rem;
+    }
+
+    div.st-key-configured_survive [data-testid="stSliderThumbValue"],
+    div.st-key-configured_crossover [data-testid="stSliderThumbValue"],
+    div.st-key-configured_mutation [data-testid="stSliderThumbValue"],
+    div.st-key-configured_random_new [data-testid="stSliderThumbValue"],
+    div.st-key-configured_survive [data-baseweb="slider"] [role="slider"],
+    div.st-key-configured_crossover [data-baseweb="slider"] [role="slider"],
+    div.st-key-configured_mutation [data-baseweb="slider"] [role="slider"],
+    div.st-key-configured_random_new [data-baseweb="slider"] [role="slider"] {
+        background: var(--generation-mix-color) !important;
+    }
+
+    div.st-key-configured_survive
+        [data-testid="stSlider"] [role="group"] > div > div:has(input[type="range"]),
+    div.st-key-configured_crossover
+        [data-testid="stSlider"] [role="group"] > div > div:has(input[type="range"]),
+    div.st-key-configured_mutation
+        [data-testid="stSlider"] [role="group"] > div > div:has(input[type="range"]),
+    div.st-key-configured_random_new
+        [data-testid="stSlider"] [role="group"] > div > div:has(input[type="range"]) {
+        background: var(--generation-mix-color) !important;
+    }
+
+    div.st-key-configured_survive
+        [data-testid="stSlider"] [role="group"] > div > div:first-child,
+    div.st-key-configured_crossover
+        [data-testid="stSlider"] [role="group"] > div > div:first-child,
+    div.st-key-configured_mutation
+        [data-testid="stSlider"] [role="group"] > div > div:first-child,
+    div.st-key-configured_random_new
+        [data-testid="stSlider"] [role="group"] > div > div:first-child {
+        background-color: var(--generation-mix-color) !important;
+        background-blend-mode: luminosity;
     }
 
     [data-testid="stCaptionContainer"], .stCaption {
@@ -1050,9 +1163,12 @@ def set_app_view(view: str) -> None:
 
 
 def toggle_configuration() -> None:
-    st.session_state["configuration_open"] = not st.session_state.get(
-        "configuration_open", False
-    )
+    opening = not st.session_state.get("configuration_open", False)
+    st.session_state["configuration_open"] = opening
+    active_experiment = st.session_state.get("experiment")
+    if opening and isinstance(active_experiment, tuple) and len(active_experiment) >= 4:
+        run_serial = int(active_experiment[3])
+        st.session_state[f"playback_{run_serial}_playing"] = False
 
 
 if st.session_state.get("app_view", "workbench") == "guide":
@@ -1271,14 +1387,19 @@ def generation_story(
         )
 
     blocks = []
-    for method in ORIGIN_LABELS:
+    population_size = max(1, len(snapshot.creation_methods))
+    for method, label in ORIGIN_LABELS.items():
         count = counts[method]
         if count == 0:
             continue
+        percentage = 100 * count / population_size
         blocks.append(
             f'<div class="composition-block origin-{method}" '
-            f'title="{ORIGIN_LABELS[method]}: {count}">'
-            f"{ORIGIN_SYMBOLS[method]} · {ORIGIN_LABELS[method]} {count}</div>"
+            f'title="{label}: {count} ({percentage:.0f}%)">'
+            f'<span class="composition-label">{ORIGIN_SYMBOLS[method]} · '
+            f"{label}</span>"
+            f'<span class="composition-share">{count} ({percentage:.0f}%)</span>'
+            "</div>"
         )
     return (
         '<div class="story-panel">'
@@ -1519,8 +1640,9 @@ def landscape_surface_region(
 
 def analysis_details(
     problem: PhraseProblem | LandscapeProblem,
+    result_key: str,
 ) -> tuple[float, float, str]:
-    if isinstance(problem, PhraseProblem):
+    if result_key == "Phrase":
         return (
             0.0,
             problem.maximum_fitness,
@@ -1984,8 +2106,8 @@ def advance_playback(
         st.session_state[playing_key] = False
 
 
-def reset_top_performers(top_x_key: str, default_top_x: int) -> None:
-    st.session_state[top_x_key] = default_top_x
+def reset_slider_value(slider_key: str, default_value: int) -> None:
+    st.session_state[slider_key] = default_value
 
 
 def adjust_percentage_slider(
@@ -1998,12 +2120,13 @@ def adjust_percentage_slider(
     st.session_state[slider_key] = min(maximum, max(minimum, current + delta))
 
 
-def install_mix_slider_wheel_controls() -> None:
+def install_mix_slider_controls() -> None:
     controls = [
         {
             "slider": f".st-key-{slider_key} [data-testid='stSlider']",
             "decrement": f".st-key-{slider_key}_wheel_decrement button",
             "increment": f".st-key-{slider_key}_wheel_increment button",
+            "reset": f".st-key-{slider_key}_double_click_reset button",
         }
         for slider_key, _, _, _ in GENERATION_MIX_SLIDERS
     ]
@@ -2019,20 +2142,32 @@ def install_mix_slider_wheel_controls() -> None:
                     "wheel", host.__gaMixSliderWheelHandler, wheelOptions
                 );
             }}
+            if (host.__gaMixSliderDoubleClickHandler) {{
+                doc.removeEventListener(
+                    "dblclick", host.__gaMixSliderDoubleClickHandler
+                );
+            }}
             const controls = {json.dumps(controls, separators=(",", ":"))};
-            const handler = (event) => {{
+            const matchingControl = (target) => {{
+                if (!target || typeof target.closest !== "function") return null;
+                return controls.find((item) => target.closest(item.slider)) || null;
+            }};
+            const enabledSlider = (target, control) => {{
+                const slider = control && target.closest(control.slider);
+                const thumb = slider && slider.querySelector(
+                    'input[type="range"], [role="slider"]'
+                );
+                return Boolean(
+                    thumb && thumb.getAttribute("aria-disabled") !== "true"
+                );
+            }};
+            const wheelHandler = (event) => {{
                 if (
                     !event.shiftKey || event.ctrlKey || event.metaKey || event.altKey
                 ) return;
                 const target = event.target;
-                if (!target || typeof target.closest !== "function") return;
-                const control = controls.find((item) => target.closest(item.slider));
-                if (!control) return;
-                const slider = target.closest(control.slider);
-                const thumb = slider && slider.querySelector(
-                    'input[type="range"], [role="slider"]'
-                );
-                if (!thumb || thumb.getAttribute("aria-disabled") === "true") return;
+                const control = matchingControl(target);
+                if (!control || !enabledSlider(target, control)) return;
                 const wheelDelta = event.deltaY || event.deltaX;
                 if (!wheelDelta) return;
                 const buttonSelector = wheelDelta < 0
@@ -2044,8 +2179,20 @@ def install_mix_slider_wheel_controls() -> None:
                 event.stopImmediatePropagation();
                 button.click();
             }};
-            host.__gaMixSliderWheelHandler = handler;
-            doc.addEventListener("wheel", handler, wheelOptions);
+            const doubleClickHandler = (event) => {{
+                const target = event.target;
+                const control = matchingControl(target);
+                if (!control || !enabledSlider(target, control)) return;
+                const button = doc.querySelector(control.reset);
+                if (!button || button.disabled) return;
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                button.click();
+            }};
+            host.__gaMixSliderWheelHandler = wheelHandler;
+            host.__gaMixSliderDoubleClickHandler = doubleClickHandler;
+            doc.addEventListener("wheel", wheelHandler, wheelOptions);
+            doc.addEventListener("dblclick", doubleClickHandler);
         }})();
         </script>
         """,
@@ -2054,7 +2201,7 @@ def install_mix_slider_wheel_controls() -> None:
 
 
 def install_landscape_reselection_control(button_key: str) -> None:
-    """Turn a click on the selected landscape option into a fresh run request."""
+    """Handle landscape reselection and release pointer focus from mode tabs."""
     st.html(
         f"""
         <script>
@@ -2076,20 +2223,39 @@ def install_landscape_reselection_control(button_key: str) -> None:
                 );
             }}
             let shouldRequestRun = false;
-            const landscapeOption = (target) => {{
+            let shouldReleaseModeFocus = false;
+            const modeOption = (target) => {{
                 if (!target || typeof target.closest !== "function") return null;
-                const option = target.closest('[role="radiogroup"] label');
+                return target.closest('[role="radiogroup"] label');
+            }};
+            const landscapeOption = (target) => {{
+                const option = modeOption(target);
                 if (!option || !option.textContent.includes("3D landscape")) return null;
                 return option;
             }};
             const onPointerDown = (event) => {{
+                shouldReleaseModeFocus = Boolean(modeOption(event.target));
                 const option = landscapeOption(event.target);
                 const input = option && option.querySelector('input[type="radio"]');
                 shouldRequestRun = Boolean(input && input.checked);
             }};
             const onClick = (event) => {{
+                const selectedOption = modeOption(event.target);
+                if (!selectedOption) return;
+                if (shouldReleaseModeFocus) {{
+                    shouldReleaseModeFocus = false;
+                    const input = selectedOption.querySelector('input[type="radio"]');
+                    const releaseFocus = () => {{
+                        if (input && typeof input.blur === "function") input.blur();
+                    }};
+                    releaseFocus();
+                    host.setTimeout(releaseFocus, 0);
+                }}
                 const option = landscapeOption(event.target);
-                if (!option || !shouldRequestRun) return;
+                if (!option || !shouldRequestRun) {{
+                    shouldRequestRun = false;
+                    return;
+                }}
                 shouldRequestRun = false;
                 const button = doc.querySelector(
                     ".st-key-{button_key} button"
@@ -2153,6 +2319,25 @@ def install_control_shortcuts(top_x_key: str, reset_top_x_key: str) -> None:
             };
             host.__gaKeyboardHandler = handler;
             doc.addEventListener("keydown", handler);
+
+            if (host.__gaConfigurePauseHandler) {
+                doc.removeEventListener(
+                    "pointerdown", host.__gaConfigurePauseHandler, true
+                );
+            }
+            const cancelScheduledPlayback = (event) => {
+                const target = event.target;
+                if (
+                    !target || typeof target.closest !== "function" ||
+                    !target.closest(".st-key-configure_button button")
+                ) return;
+                if (host.__gaAnimationTimer) {
+                    host.clearTimeout(host.__gaAnimationTimer);
+                    host.__gaAnimationTimer = null;
+                }
+            };
+            host.__gaConfigurePauseHandler = cancelScheduledPlayback;
+            doc.addEventListener("pointerdown", cancelScheduledPlayback, true);
 
             if (host.__gaTopXDoubleClickHandler) {
                 doc.removeEventListener("dblclick", host.__gaTopXDoubleClickHandler);
@@ -2484,16 +2669,28 @@ def render_experiment(
     prefix = f"playback_{run_serial}"
     generation_key = f"{prefix}_generation"
     playing_key = f"{prefix}_playing"
-    speed_key = f"{prefix}_speed"
+    speed_key = (
+        "playback_landscape_speed"
+        if result_key == "3D landscape"
+        else "playback_phrase_speed"
+    )
+    speed_preference_key = f"{speed_key}_preference"
     population_scope_key = f"{prefix}_population_scope"
     top_x_key = f"{prefix}_top_x"
     reset_top_x_key = f"{prefix}_reset_top_x"
 
     st.session_state.setdefault(generation_key, 0)
     st.session_state.setdefault(playing_key, False)
+    default_speed = 1.0 if result_key == "3D landscape" else 2.0
+    preferred_speed = st.session_state.get(
+        speed_preference_key,
+        default_speed,
+    )
+    if preferred_speed not in PLAYBACK_SPEEDS:
+        preferred_speed = default_speed
+        st.session_state[speed_preference_key] = preferred_speed
     if st.session_state.get(speed_key) not in PLAYBACK_SPEEDS:
-        # Reset speed values left behind by the earlier Fast/Normal/Slow control.
-        st.session_state[speed_key] = 1.0
+        st.session_state[speed_key] = preferred_speed
 
     generation = int(st.session_state[generation_key])
     if generation >= result.generations and st.session_state[playing_key]:
@@ -2513,7 +2710,7 @@ def render_experiment(
     snapshot = result.history[generation]
 
     previous_snapshot = result.history[generation - 1] if generation > 0 else None
-    minimum_fitness, maximum_fitness, _ = analysis_details(problem)
+    minimum_fitness, maximum_fitness, _ = analysis_details(problem, result_key)
     with st.container(key=f"lower_workbench_{prefix}"):
         inspector, chart = st.columns((1, 1), gap="medium", vertical_alignment="top")
         with inspector, st.container(key=f"inspector_panel_{prefix}"):
@@ -2594,7 +2791,7 @@ def render_experiment(
                     )
 
                     speed_column, hotkey_column = st.columns(
-                        (0.78, 2.22), gap="small", vertical_alignment="center"
+                        (0.72, 2.28), gap="small", vertical_alignment="center"
                     )
                     with speed_column:
                         st.selectbox(
@@ -2602,6 +2799,8 @@ def render_experiment(
                             PLAYBACK_SPEEDS,
                             key=speed_key,
                             format_func=playback_speed_label,
+                            on_change=remember_playback_speed,
+                            args=(speed_key, speed_preference_key),
                             label_visibility="collapsed",
                             help="Multiplier relative to Normal playback.",
                         )
@@ -2616,44 +2815,45 @@ def render_experiment(
                             unsafe_allow_html=True,
                         )
 
-                population_column, top_column = st.columns(
-                    (1.45, 1), gap="small", vertical_alignment="center"
-                )
-                with population_column:
-                    population_scope = st.segmented_control(
-                        "Population",
-                        ("All members", "Top performers"),
-                        default=default_population_scope,
-                        required=True,
-                        key=population_scope_key,
-                        label_visibility="collapsed",
-                        width="stretch",
-                )
-                with top_column:
-                    default_top_x = min(12, result.config.population_size)
-                    top_x = st.slider(
-                        "Top X performers",
-                        min_value=1,
-                        max_value=result.config.population_size,
-                        value=default_top_x,
-                        key=top_x_key,
-                        label_visibility="collapsed",
-                        help=(
-                            "Choose how many of the top performers to show. "
-                            f"Double-click to reset to {default_top_x}."
-                        ),
-                        disabled=population_scope == "All members",
+                with st.container(key=f"population_filter_{prefix}"):
+                    population_column, top_column = st.columns(
+                        (1.45, 1), gap="small", vertical_alignment="center"
                     )
-                    visible_count = (
-                        result.config.population_size
-                        if population_scope == "All members"
-                        else int(top_x)
-                    )
+                    with population_column:
+                        population_scope = st.segmented_control(
+                            "Population",
+                            ("All members", "Top performers"),
+                            default=default_population_scope,
+                            required=True,
+                            key=population_scope_key,
+                            label_visibility="collapsed",
+                            width="stretch",
+                        )
+                    with top_column:
+                        default_top_x = min(12, result.config.population_size)
+                        top_x = st.slider(
+                            "Top X performers",
+                            min_value=1,
+                            max_value=result.config.population_size,
+                            value=default_top_x,
+                            key=top_x_key,
+                            label_visibility="collapsed",
+                            help=(
+                                "Choose how many of the top performers to show. "
+                                f"Double-click to reset to {default_top_x}."
+                            ),
+                            disabled=population_scope == "All members",
+                        )
+                        visible_count = (
+                            result.config.population_size
+                            if population_scope == "All members"
+                            else int(top_x)
+                        )
 
                 st.button(
                     "Reset top performers",
                     key=reset_top_x_key,
-                    on_click=reset_top_performers,
+                    on_click=reset_slider_value,
                     args=(top_x_key, default_top_x),
                 )
 
@@ -2673,7 +2873,7 @@ def render_experiment(
                     workspace=True,
                     reference_fitness=(
                         problem.reference_peak_fitness
-                        if isinstance(problem, LandscapeProblem)
+                        if result_key == "3D landscape"
                         else None
                     ),
                 ),
@@ -2736,7 +2936,6 @@ def save_experiment(
     st.session_state["configuration_open"] = False
     st.session_state[f"{prefix}_generation"] = 0
     st.session_state[f"{prefix}_playing"] = autoplay
-    st.session_state[f"{prefix}_speed"] = 1.0
 
 
 def run_default_experiment(demo: str = "Phrase") -> None:
@@ -2761,22 +2960,22 @@ def run_default_experiment(demo: str = "Phrase") -> None:
         survive_percent=(
             LANDSCAPE_DEFAULT_SURVIVE_PERCENT
             if demo == "3D landscape"
-            else 40
+            else PHRASE_DEFAULT_SURVIVE_PERCENT
         ),
         crossover_percent=(
             LANDSCAPE_DEFAULT_CROSSOVER_PERCENT
             if demo == "3D landscape"
-            else 10
+            else PHRASE_DEFAULT_CROSSOVER_PERCENT
         ),
         mutation_percent=(
             LANDSCAPE_DEFAULT_MUTATION_PERCENT
             if demo == "3D landscape"
-            else 40
+            else PHRASE_DEFAULT_MUTATION_PERCENT
         ),
         random_percent=(
             LANDSCAPE_DEFAULT_RANDOM_PERCENT
             if demo == "3D landscape"
-            else 10
+            else PHRASE_DEFAULT_RANDOM_PERCENT
         ),
         max_generations=200,
         stagnation_limit=80,
@@ -2871,27 +3070,51 @@ def configure_run(demo: str) -> None:
 
     st.markdown(
         '<div class="section-label">Next generation mix / percentages · '
-        'Shift + scroll to adjust</div>',
+        'Shift + scroll to adjust · double-click to reset</div>',
         unsafe_allow_html=True,
     )
+    mix_defaults = {
+        "configured_survive": (
+            LANDSCAPE_DEFAULT_SURVIVE_PERCENT
+            if demo == "3D landscape"
+            else PHRASE_DEFAULT_SURVIVE_PERCENT
+        ),
+        "configured_crossover": (
+            LANDSCAPE_DEFAULT_CROSSOVER_PERCENT
+            if demo == "3D landscape"
+            else PHRASE_DEFAULT_CROSSOVER_PERCENT
+        ),
+        "configured_mutation": (
+            LANDSCAPE_DEFAULT_MUTATION_PERCENT
+            if demo == "3D landscape"
+            else PHRASE_DEFAULT_MUTATION_PERCENT
+        ),
+        "configured_random_new": (
+            LANDSCAPE_DEFAULT_RANDOM_PERCENT
+            if demo == "3D landscape"
+            else PHRASE_DEFAULT_RANDOM_PERCENT
+        ),
+    }
+    for slider_key, default_value in mix_defaults.items():
+        st.session_state.setdefault(slider_key, default_value)
+
     mix_columns = st.columns(4, gap="medium")
     with mix_columns[0]:
         survive = st.slider(
             "Survive percentage",
             5,
             90,
-            LANDSCAPE_DEFAULT_SURVIVE_PERCENT
-            if demo == "3D landscape"
-            else 40,
-            5,
+            step=5,
             format="%d%%",
             key="configured_survive",
             persist_state="page",
             help=(
-                "Copies this share of the highest-fitness members unchanged "
-                "into the next generation. More survival preserves strong "
-                "solutions but leaves less room for variety. Hold Shift and "
-                "scroll to adjust by 5%."
+                "This is the percentage of the population that remains "
+                "unchanged and survives to reach the next generation based on "
+                "fitness scores. More survival preserves strong solutions but "
+                "leaves less room for variety. Hold Shift and scroll to adjust "
+                "by 5%. Double-click to reset to "
+                f"{mix_defaults['configured_survive']}%."
             ),
         )
     with mix_columns[1]:
@@ -2899,18 +3122,17 @@ def configure_run(demo: str) -> None:
             "Crossover percentage",
             0,
             90,
-            LANDSCAPE_DEFAULT_CROSSOVER_PERCENT
-            if demo == "3D landscape"
-            else 10,
-            5,
+            step=5,
             format="%d%%",
             key="configured_crossover",
             persist_state="page",
             help=(
-                "Creates this share by combining genes from two surviving "
-                "parents. More crossover explores new combinations of traits "
-                "that already performed well. Hold Shift and scroll to adjust "
-                "by 5%."
+                "This is the percentage of the population that is created by "
+                "combining genes from two surviving parents. More crossover "
+                "explores new combinations of traits that already performed "
+                "well, but leaves less room for mutation and newcomers. Hold "
+                "Shift and scroll to adjust by 5%. Double-click to reset to "
+                f"{mix_defaults['configured_crossover']}%."
             ),
         )
     with mix_columns[2]:
@@ -2918,18 +3140,17 @@ def configure_run(demo: str) -> None:
             "Mutation percentage",
             0,
             90,
-            LANDSCAPE_DEFAULT_MUTATION_PERCENT
-            if demo == "3D landscape"
-            else 40,
-            5,
+            step=5,
             format="%d%%",
             key="configured_mutation",
             persist_state="page",
             help=(
-                "Creates this share by making a small random change to a "
-                "surviving member. More mutation can escape local peaks, but "
-                "may also disrupt good solutions. Hold Shift and scroll to "
-                "adjust by 5%."
+                "This is the percentage of the population that is created by "
+                "making a small random change to a surviving member. More "
+                "mutation can help escape local peaks, but may also disrupt "
+                "strong solutions. Hold Shift and scroll to adjust by 5%. "
+                "Double-click to reset to "
+                f"{mix_defaults['configured_mutation']}%."
             ),
         )
     with mix_columns[3]:
@@ -2937,18 +3158,17 @@ def configure_run(demo: str) -> None:
             "Random newcomers percentage",
             0,
             90,
-            LANDSCAPE_DEFAULT_RANDOM_PERCENT
-            if demo == "3D landscape"
-            else 10,
-            5,
+            step=5,
             format="%d%%",
             key="configured_random_new",
             persist_state="page",
             help=(
-                "Creates this share as entirely new random members. More "
-                "newcomers explore distant parts of the search space, but "
-                "usually lower the population's average fitness. Hold Shift "
-                "and scroll to adjust by 5%."
+                "This is the percentage of the population that consists of "
+                "entirely new random members. More newcomers explore distant "
+                "parts of the search space, but usually lower the population's "
+                "average fitness. Hold Shift and scroll to adjust by 5%. "
+                "Double-click to reset to "
+                f"{mix_defaults['configured_random_new']}%."
             ),
         )
 
@@ -2965,7 +3185,13 @@ def configure_run(demo: str) -> None:
             on_click=adjust_percentage_slider,
             args=(slider_key, GENERATION_MIX_STEP, minimum, maximum),
         )
-    install_mix_slider_wheel_controls()
+        st.button(
+            f"Reset {label} percentage",
+            key=f"{slider_key}_double_click_reset",
+            on_click=reset_slider_value,
+            args=(slider_key, mix_defaults[slider_key]),
+        )
+    install_mix_slider_controls()
 
     percentage_total = survive + crossover + mutation + random_new
     submit_column, status_column, autoplay_column = st.columns(

@@ -47,6 +47,14 @@ def render_how_this_works(on_back: Callable[[], None]) -> None:
 
         .guide-hero p { max-width: 880px; }
 
+        .guide-section-label {
+            border-left-width: 7px;
+            font-size: clamp(.92rem, 1.35vw, 1.05rem);
+            line-height: 1.25;
+            margin: 1.3rem 0 .65rem;
+            padding: .18rem 0 .18rem .75rem;
+        }
+
         .guide-card {
             box-shadow: 4px 4px 0 var(--warm-gray);
             min-height: 190px;
@@ -132,7 +140,8 @@ def render_how_this_works(on_back: Callable[[], None]) -> None:
     )
 
     st.markdown(
-        '<div class="section-label">One generation, from start to finish</div>',
+        '<div class="section-label guide-section-label">'
+        "One generation, from start to finish</div>",
         unsafe_allow_html=True,
     )
     steps = (
@@ -176,7 +185,8 @@ def render_how_this_works(on_back: Callable[[], None]) -> None:
             )
 
     st.markdown(
-        '<div class="section-label">What the four percentages mean</div>',
+        '<div class="section-label guide-section-label">'
+        "What the four percentages mean</div>",
         unsafe_allow_html=True,
     )
     mix_items = (
@@ -216,7 +226,8 @@ def render_how_this_works(on_back: Callable[[], None]) -> None:
             )
 
     st.markdown(
-        '<div class="section-label">How those operations appear in playback</div>',
+        '<div class="section-label guide-section-label">'
+        "How those operations appear in playback</div>",
         unsafe_allow_html=True,
     )
     examples = (

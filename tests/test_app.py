@@ -77,11 +77,15 @@ def test_phrase_ui_run_has_no_exceptions() -> None:
     assert len(mix_sliders) == 4
     assert all(slider.proto.format == "%d%%" for slider in mix_sliders)
     slider_help = {slider.label: slider.proto.help for slider in mix_sliders}
-    assert "highest-fitness members unchanged" in slider_help["Survive percentage"]
+    assert all(
+        help_text.startswith("This is the percentage of the population that")
+        for help_text in slider_help.values()
+    )
+    assert "remains unchanged and survives" in slider_help["Survive percentage"]
     assert "combining genes from two surviving parents" in slider_help[
         "Crossover percentage"
     ]
-    assert "escape local peaks" in slider_help["Mutation percentage"]
+    assert "help escape local peaks" in slider_help["Mutation percentage"]
     assert "entirely new random members" in slider_help[
         "Random newcomers percentage"
     ]
@@ -89,6 +93,29 @@ def test_phrase_ui_run_has_no_exceptions() -> None:
         "Hold Shift and scroll to adjust by 5%." in help_text
         for help_text in slider_help.values()
     )
+    expected_resets = {
+        "Survive percentage": 25,
+        "Crossover percentage": 15,
+        "Mutation percentage": 50,
+        "Random newcomers percentage": 10,
+    }
+    assert {
+        slider.label: slider.value for slider in mix_sliders
+    } == expected_resets
+    assert all(
+        f"Double-click to reset to {default}%." in slider_help[label]
+        for label, default in expected_resets.items()
+    )
+    semantic_slider_styles = next(
+        block.value
+        for block in app.markdown
+        if "st-key-configured_survive" in block.value
+    )
+    assert "--generation-mix-color: var(--mint)" in semantic_slider_styles
+    assert "--generation-mix-color: var(--blue)" in semantic_slider_styles
+    assert "--generation-mix-color: var(--coral)" in semantic_slider_styles
+    assert "--generation-mix-color: var(--yellow)" in semantic_slider_styles
+    assert '[data-testid="stSliderThumbValue"]' in semantic_slider_styles
     assert any(
         "Next generation mix / percentages" in block.value
         for block in app.markdown
@@ -160,16 +187,23 @@ def test_quick_start_advances_one_generation_without_stalling() -> None:
     timer_scripts = [
         element.proto.body
         for element in app.get("html")
-        if "__gaAnimationTimer" in element.proto.body
+        if "scheduledGeneration" in element.proto.body
     ]
     assert len(timer_scripts) == 1
     timer_script = timer_scripts[0]
-    assert "}, 274);" in timer_script
+    assert "}, 137);" in timer_script
     assert all(selectbox.label != "Frame step" for selectbox in app.selectbox)
     speed = next(
         selectbox for selectbox in app.selectbox if selectbox.label == "Playback speed"
     )
-    assert speed.value == 1.0
+    assert speed.value == 2.0
+    quick_config = app.session_state["experiment"][2].config
+    assert (
+        quick_config.survive_percent,
+        quick_config.crossover_percent,
+        quick_config.mutation_percent,
+        quick_config.random_percent,
+    ) == (25, 15, 50, 10)
     assert speed.options == [
         "Speed: 0.25×",
         "Speed: 0.5×",
@@ -198,6 +232,84 @@ def test_quick_start_advances_one_generation_without_stalling() -> None:
     assert any(button.label == "Ⅱ Pause" for button in app.button)
 
 
+def test_phrase_playback_speed_persists_across_configured_runs() -> None:
+    app = AppTest.from_file("app.py", default_timeout=20).run()
+    next(button for button in app.button if button.key == "quick_start").click().run()
+
+    speed = next(
+        selectbox for selectbox in app.selectbox if selectbox.label == "Playback speed"
+    )
+    assert speed.value == 2.0
+    app = speed.set_value(1.5).run()
+    assert app.session_state["playback_phrase_speed"] == 1.5
+    assert app.session_state["playback_phrase_speed_preference"] == 1.5
+
+    app = open_configuration(app)
+    app = run_evolution(app)
+
+    assert not list(app.exception)
+    assert app.session_state["run_serial"] == 2
+    assert next(
+        selectbox for selectbox in app.selectbox if selectbox.label == "Playback speed"
+    ).value == 1.5
+
+
+def test_opening_configuration_pauses_the_active_run() -> None:
+    app = AppTest.from_file("app.py", default_timeout=20).run()
+    next(button for button in app.button if button.key == "quick_start").click().run()
+
+    assert app.session_state["playback_1_playing"]
+    assert any(button.label == "Ⅱ Pause" for button in app.button)
+
+    app = (
+        next(button for button in app.button if button.key == "configure_button")
+        .click()
+        .run()
+    )
+
+    assert not list(app.exception)
+    assert app.session_state["configuration_open"]
+    assert not app.session_state["playback_1_playing"]
+    assert any(button.label == "▶ Play" for button in app.button)
+    assert not any(
+        button.label == "Advance animation frame" for button in app.button
+    )
+    shortcut_script = next(
+        element.proto.body
+        for element in app.get("html")
+        if "__gaConfigurePauseHandler" in element.proto.body
+    )
+    assert ".st-key-configure_button button" in shortcut_script
+    assert "host.clearTimeout(host.__gaAnimationTimer)" in shortcut_script
+
+
+def test_phrase_run_survives_a_hot_reloaded_problem_class() -> None:
+    current_problem_class = ga_blueprint.PhraseProblem
+
+    class PreviousPhraseProblem:
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            self._problem = current_problem_class(*args, **kwargs)
+
+        def __getattr__(self, name: str) -> object:
+            return getattr(self._problem, name)
+
+    with patch.object(ga_blueprint, "PhraseProblem", PreviousPhraseProblem):
+        app = AppTest.from_file("app.py", default_timeout=20).run()
+        next(
+            button for button in app.button if button.key == "quick_start"
+        ).click().run()
+
+    app = (
+        next(button for button in app.button if button.key == "configure_button")
+        .click()
+        .run()
+    )
+
+    assert not list(app.exception)
+    assert app.session_state["experiment"][0] == "Phrase"
+    assert measurement_attribute(app, "members") == "12 / 120"
+
+
 def test_phrase_ui_can_step_and_filter_to_top_x() -> None:
     app = AppTest.from_file("app.py", default_timeout=20).run()
     app = open_configuration(app)
@@ -211,8 +323,9 @@ def test_phrase_ui_can_step_and_filter_to_top_x() -> None:
         if 'class="composition-strip"' in block.value
     )
     assert story_markup.index("<p>") < story_markup.index('class="sidebar-index"')
-    assert "X · Crossover 12" in story_markup
-    assert "N · New 12" in story_markup
+    assert '<span class="composition-label">X · Crossover</span>' in story_markup
+    assert '<span class="composition-share">18 (15%)</span>' in story_markup
+    assert '<span class="composition-label">N · New</span>' in story_markup
 
     next(
         slider for slider in app.slider if slider.label == "Top X performers"
@@ -262,6 +375,17 @@ def test_all_members_expands_population_without_changing_filter_spacing() -> Non
     assert "population-resize" not in register
     assert measurement_attribute(app, "members") == "120 / 120"
     assert top_x.disabled
+    disabled_slider_styles = next(
+        block.value
+        for block in app.markdown
+        if '[role="group"][data-disabled="true"]' in block.value
+    )
+    assert (
+        'div[class*="st-key-playback_"][class*="_top_x"]'
+        in disabled_slider_styles
+    )
+    assert "filter: grayscale(1);" in disabled_slider_styles
+    assert "opacity: .42;" in disabled_slider_styles
 
     next(
         group for group in app.get("button_group") if group.label == "Population"
@@ -323,14 +447,14 @@ def test_phrase_ui_handles_a_run_that_finishes_at_generation_zero() -> None:
     assert next(button for button in app.button if button.label == "▶ Play").disabled
 
 
-def test_shift_wheel_controls_adjust_mix_sliders_and_respect_bounds() -> None:
+def test_mix_slider_gestures_adjust_and_reset_values() -> None:
     app = AppTest.from_file("app.py", default_timeout=20).run()
     app = open_configuration(app)
 
     survive = next(
         slider for slider in app.slider if slider.label == "Survive percentage"
     )
-    assert survive.value == 40
+    assert survive.value == 25
     app = next(
         button
         for button in app.button
@@ -338,7 +462,7 @@ def test_shift_wheel_controls_adjust_mix_sliders_and_respect_bounds() -> None:
     ).click().run()
     assert next(
         slider for slider in app.slider if slider.label == "Survive percentage"
-    ).value == 45
+    ).value == 30
 
     app = next(
         button
@@ -398,6 +522,29 @@ def test_shift_wheel_controls_adjust_mix_sliders_and_respect_bounds() -> None:
         assert f".st-key-{key} [data-testid='stSlider']" in wheel_script
         assert f".st-key-{key}_wheel_decrement button" in wheel_script
         assert f".st-key-{key}_wheel_increment button" in wheel_script
+        assert f".st-key-{key}_double_click_reset button" in wheel_script
+
+    assert "__gaMixSliderDoubleClickHandler" in wheel_script
+    assert 'addEventListener("dblclick", doubleClickHandler)' in wheel_script
+    assert "control.reset" in wheel_script
+
+    for label, key, default, changed in (
+        ("Survive percentage", "configured_survive", 25, 55),
+        ("Crossover percentage", "configured_crossover", 15, 25),
+        ("Mutation percentage", "configured_mutation", 50, 60),
+        ("Random newcomers percentage", "configured_random_new", 10, 30),
+    ):
+        next(slider for slider in app.slider if slider.label == label).set_value(
+            changed
+        ).run()
+        app = next(
+            button
+            for button in app.button
+            if button.key == f"{key}_double_click_reset"
+        ).click().run()
+        assert next(
+            slider for slider in app.slider if slider.label == label
+        ).value == default
 
     assert not list(app.exception)
 
@@ -566,6 +713,10 @@ def test_reselecting_landscape_randomizes_seed_and_starts_a_new_run() -> None:
     assert '[role="radiogroup"] label' in reselection_script
     assert 'input[type="radio"]' in reselection_script
     assert "input && input.checked" in reselection_script
+    assert "shouldReleaseModeFocus" in reselection_script
+    assert 'input[type="radio"]' in reselection_script
+    assert 'typeof input.blur === "function"' in reselection_script
+    assert "input.blur()" in reselection_script
     assert ".st-key-reselect_landscape button" in reselection_script
     assert 'doc.addEventListener("pointerdown", onPointerDown, true)' in reselection_script
     assert 'doc.addEventListener("click", onClick, true)' in reselection_script
@@ -717,6 +868,29 @@ def test_how_this_works_page_and_back_button_render() -> None:
 
     assert not list(app.exception)
     assert any("How this works" in block.value for block in app.markdown)
+    guide_headings = [
+        block.value
+        for block in app.markdown
+        if "guide-section-label" in block.value
+        and not block.value.lstrip().startswith("<style>")
+    ]
+    assert len(guide_headings) == 3
+    assert any(
+        "One generation, from start to finish" in heading
+        for heading in guide_headings
+    )
+    assert any("What the four percentages mean" in heading for heading in guide_headings)
+    assert any(
+        "How those operations appear in playback" in heading
+        for heading in guide_headings
+    )
+    guide_styles = next(
+        block.value
+        for block in app.markdown
+        if block.value.lstrip().startswith("<style>")
+        and ".guide-section-label" in block.value
+    )
+    assert "font-size: clamp(.92rem, 1.35vw, 1.05rem);" in guide_styles
     assert [button.label for button in app.button] == ["← Back to workbench"]
 
     app.button[0].click().run()
