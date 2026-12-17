@@ -6,12 +6,12 @@ interface remains here so old experiments and the original command still work.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import datetime
-from pathlib import Path
 import random
 import string
 import webbrowser
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
 
 import plotly.graph_objects as go
 
@@ -22,7 +22,6 @@ from ga_blueprint import (
     PhraseProblem,
 )
 from ga_blueprint.core import allocate_counts
-
 
 DEFAULT_TARGET = "Genetic Algorithm"
 DEFAULT_ALPHABET = f"{string.ascii_lowercase} {string.ascii_uppercase}"

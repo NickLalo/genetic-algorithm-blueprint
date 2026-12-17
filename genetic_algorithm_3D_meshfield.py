@@ -6,7 +6,6 @@ scrubber.  This file remains a quick script for the original workflow.
 
 from ga_blueprint import EvolutionConfig, GeneticAlgorithm, LandscapeProblem
 
-
 if __name__ == "__main__":
     problem = LandscapeProblem(seed=112)
     config = EvolutionConfig(

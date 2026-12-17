@@ -2,17 +2,17 @@
 
 from __future__ import annotations
 
-from collections import Counter
 import html
 import json
 import math
 import secrets
+from collections import Counter
 from typing import Any
 
 import numpy as np
 import plotly.graph_objects as go
-from plotly.subplots import make_subplots
 import streamlit as st
+from plotly.subplots import make_subplots
 
 from ga_blueprint import (
     EvolutionConfig,
@@ -21,7 +21,6 @@ from ga_blueprint import (
     PhraseProblem,
 )
 from ga_blueprint.guide import render_how_this_works
-
 
 PAPER = "#fffaf0"
 CREAM = "#f2eddf"
@@ -1675,7 +1674,7 @@ def landscape_frame_data(
     path: list[Any],
 ) -> list[dict[str, list[Any]]]:
     traces: list[dict[str, list[Any]]] = []
-    for method in ORIGIN_LABELS:
+    for method, label in ORIGIN_LABELS.items():
         members = [member for member in visible_population if member[3] == method]
         traces.append(
             {
@@ -1683,7 +1682,7 @@ def landscape_frame_data(
                 "y": [point[1] for _, point, _, _, _ in members],
                 "z": [fitness + 0.025 for _, _, fitness, _, _ in members],
                 "text": [
-                    f"rank={rank}<br>origin={ORIGIN_LABELS[method]}<br>"
+                    f"rank={rank}<br>origin={label}<br>"
                     f"fitness={fitness:.4f}"
                     for rank, _, fitness, _, _ in members
                 ],

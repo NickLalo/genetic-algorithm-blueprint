@@ -7,14 +7,13 @@ new individuals on every generation.
 
 from __future__ import annotations
 
-from copy import deepcopy
-from dataclasses import dataclass
 import math
 import random
 import statistics
 import time
+from copy import deepcopy
+from dataclasses import dataclass
 from typing import Generic, Protocol, TypeVar
-
 
 Genome = TypeVar("Genome")
 

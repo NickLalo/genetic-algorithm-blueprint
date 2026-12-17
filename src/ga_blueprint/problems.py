@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 import math
 import random
 import string
+from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True, slots=True)

@@ -2,7 +2,6 @@
 
 from ga_blueprint import EvolutionConfig, GeneticAlgorithm, LandscapeProblem
 
-
 problem = LandscapeProblem(seed=112)
 config = EvolutionConfig(
     population_size=30,

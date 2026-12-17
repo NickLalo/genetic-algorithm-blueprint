@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import argparse
 import csv
+import random
 from dataclasses import asdict, dataclass
 from pathlib import Path
-import random
 
 from ga_blueprint import EvolutionConfig, GeneticAlgorithm, PhraseProblem
 

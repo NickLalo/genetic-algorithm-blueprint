@@ -2,7 +2,6 @@
 
 from ga_blueprint import EvolutionConfig, GeneticAlgorithm, PhraseProblem
 
-
 problem = PhraseProblem("Hello world")
 config = EvolutionConfig(
     population_size=150,
