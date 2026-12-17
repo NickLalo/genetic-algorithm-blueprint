@@ -549,6 +549,23 @@ def test_mix_slider_gestures_adjust_and_reset_values() -> None:
     assert not list(app.exception)
 
 
+def test_switching_modes_before_first_run_restores_population_defaults() -> None:
+    app = open_configuration(AppTest.from_file("app.py", default_timeout=20).run())
+    app.number_input(key="configured_population_size").set_value(70).run()
+    app.slider(key="configured_survive").set_value(50).run()
+
+    for mode, size, mix in (
+        ("3D landscape", 30, [20, 20, 30, 30]),
+        ("Phrase", 120, [25, 15, 50, 10]),
+    ):
+        app.radio(key="demo_mode").set_value(mode).run()
+        assert not list(app.exception)
+        assert "experiment" not in app.session_state
+        assert app.number_input(key="configured_population_size").value == size
+        assert [s.value for s in app.slider if s.label.endswith("percentage")] == mix
+        assert not app.button(key="configured_run").disabled
+
+
 def test_landscape_ui_run_has_no_exceptions() -> None:
     app = AppTest.from_file("app.py", default_timeout=20).run()
 

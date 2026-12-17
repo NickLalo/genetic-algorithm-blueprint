@@ -1162,6 +1162,13 @@ def set_app_view(view: str) -> None:
     st.session_state["app_view"] = view
 
 
+def reset_population_controls() -> None:
+    """Let the selected demo supply its defaults for the shared widgets."""
+    st.session_state.pop("configured_population_size", None)
+    for key, _, _, _ in GENERATION_MIX_SLIDERS:
+        st.session_state.pop(key, None)
+
+
 def toggle_configuration() -> None:
     opening = not st.session_state.get("configuration_open", False)
     st.session_state["configuration_open"] = opening
@@ -3292,6 +3299,7 @@ with mode_column:
         horizontal=True,
         label_visibility="collapsed",
         key="demo_mode",
+        on_change=reset_population_controls,
     )
 
 with settings_column:
