@@ -1,39 +1,71 @@
 # Genetic Algorithm Blueprint
 
-A small genetic algorithm you can watch, tune, and reuse. The project keeps the
-original evolution strategy—survivors, crossover, mutation, and random
-newcomers—but separates it from the problem being solved.
+Watch a population of random strings evolve to spell **Genetic Algorithm**, or
+follow a population of points as it searches a mountain ridge for the highest
+peak. Both demos use the same [Python engine](src/ga_blueprint/core.py). The
+Streamlit app lets you pause at any generation and inspect how each member got
+there.
 
-The included demos evolve a phrase and search for the highest point on a
-seed-generated 3D landscape shaped as one winding mountain ridge with low
-saddles and three to six seeded peaks. Reusing a seed reproduces both the
-terrain and the evolutionary run.
+![Phrase demo showing the evolving strings, their origins, and the fitness chart](artifacts/genetic-algorithm-blueprint-demo.gif)
 
-## Run it
+## Run the app
 
-Start the UI with:
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then run
+these commands in a terminal.
 
-```bash
-./run.sh
+```sh
+git clone https://github.com/NickLalo/genetic-algorithm-blueprint.git
+cd genetic-algorithm-blueprint
+uv sync --locked
+uv run streamlit run app.py
 ```
 
-The script checks for `uv`, installs the locked environment, and starts
-Streamlit. It prints the local address without opening a browser automatically.
-Click `Run Genetic Algorithm` for the guided phrase demo, or open `Configure
-run` to choose a problem and adjust the generation mix. You can play, pause,
-step through, or scrub across the saved history and show the whole population
-or only the top performers.
+Open [localhost:8501](http://localhost:8501) and select **Run Genetic Algorithm**.
+On macOS, Linux, or WSL, you can also run `./run.sh` from the project directory
+to install dependencies and start the app. Press Ctrl+C in the terminal to stop it.
 
-Press `Ctrl+C` in the terminal when you want to stop it.
+## Try the two demos
 
-For a quick terminal run:
+| Demo | What earns a higher score | When the target is reached |
+| --- | --- | --- |
+| **Phrase** | Each character in the correct position adds one point. | Every character matches, including spaces and capitalization. |
+| **3D landscape** | Higher elevations earn more points. | The best point is within 0.5% of the reference peak's height. |
 
-```bash
-uv run ga-blueprint phrase --target "Hello world"
-uv run ga-blueprint landscape
+In **Phrase**, pause the playback and step forward one generation. Underlines
+show which letters match. The labels show whether a string survived unchanged,
+came from crossover or mutation, or joined as a random newcomer.
+
+In **3D landscape**, compare the full ridge with the close-up of the current
+leader. The tallest peak can be several summits away. Open **Configure run** and
+reuse the same seed to compare different strategies on the same terrain.
+
+### Change how the population evolves
+
+The four percentages in **Configure run** must add up to 100%. These are the
+app's starting settings.
+
+| Demo | Population | Survivors | Crossover | Mutation | Newcomers |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Phrase | 120 | 25% | 15% | 50% | 10% |
+| 3D landscape | 30 | 20% | 20% | 30% | 30% |
+
+Try moving 10 percentage points from mutation to survival. Keep the seed fixed
+and compare the best and average fitness curves. Double-click a slider to
+restore its default.
+
+## Run from the terminal
+
+```sh
+uv run ga-blueprint phrase --target "Hello world" --seed 112
+uv run ga-blueprint landscape --seed 112
 ```
 
-## Use the engine
+The CLI uses the engine's defaults. Use `uv run ga-blueprint --help` to see the
+available options. The [phrase](examples/phrase_demo.py) and
+[landscape](examples/landscape_demo.py) examples show how to customize a run
+in Python.
+
+## Use the engine in Python
 
 ```python
 from ga_blueprint import EvolutionConfig, GeneticAlgorithm, PhraseProblem
@@ -47,25 +79,17 @@ config = EvolutionConfig(
 result = GeneticAlgorithm(problem, config).run()
 
 print(result.best.genome, result.best.fitness)
+print(result.generations, result.stop_reason)
 ```
 
-To solve a different problem, define how to create, score, cross, mutate, and
-display one genome. `PhraseProblem` and `LandscapeProblem` are short examples of
-that interface. `examples/` contains complete runs.
+Each entry in `result.history` records the population, fitness scores, and how
+each member was created. To add your own problem, implement the
+[`Problem` interface](src/ga_blueprint/core.py) using the
+[two built-in problems](src/ga_blueprint/problems.py) as examples.
 
-## Project map
+## Development
 
-- `src/ga_blueprint/core.py` — reusable evolution loop and run history
-- `src/ga_blueprint/problems.py` — phrase and 3D landscape examples
-- `app.py` — Streamlit UI and Plotly visualizations
-- `src/ga_blueprint/guide.py` — plain-language guide to the algorithm and controls
-- `build_guidelines/` — the UI style and visual explanation contract
-- `genetic_algorithm_blueprint.py` — compatibility entry point for the original script
-- `genetic_evolution_inception.py` — optional local parameter search
-- `tests/` — behavior, repeatability, and population-size checks
-
-MLflow is intentionally not part of the default setup. The local search is
-enough for small experiments; tracking can be added later if runs need to be
-compared across machines or over time.
-
-Run the test suite with `uv run pytest`.
+```sh
+uv run pytest
+uvx ruff check .
+```

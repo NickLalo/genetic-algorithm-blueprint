@@ -1,8 +1,26 @@
+# Local environments, settings and credentials
 .venv/
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+.vscode/
+.idea/
+.DS_Store
+
+# Python build and test output
 __pycache__/
 *.py[cod]
+*.egg-info/
 .pytest_cache/
-.streamlit/secrets.toml
-Plots/*.html
-results/
+.ruff_cache/
+.coverage
+htmlcov/
+build/
+dist/
+test-results/
 
+# Local experiments
+/Plots/
+/Population_Saves/
+/results/
